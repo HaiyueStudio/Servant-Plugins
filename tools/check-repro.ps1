@@ -12,7 +12,7 @@ try {
         Copy-Item -LiteralPath games/whale-maker/package.json,games/whale-maker/Cargo.lock -Destination "$clean/games/whale-maker"
         Copy-Item -LiteralPath packages/plugin-sdk -Destination "$clean/packages" -Recurse
         Copy-Item -LiteralPath tools/pack.ps1,tools/manifest.mjs -Destination "$clean/tools"
-        $cargo=(Get-Content tools/forge/Cargo.toml.in -Raw).Replace('@@ID@@','whale-maker')
+        $cargo=Get-Content games/whale-maker/Cargo.toml -Raw
         [IO.File]::WriteAllText("$clean/games/whale-maker/Cargo.toml",$cargo)
         Push-Location "$clean/games/whale-maker"
         try {

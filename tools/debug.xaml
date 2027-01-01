@@ -1,0 +1,17 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Servant · 轨迹调试" Width="920" Height="627" ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Background="#F0F4F8" FontFamily="Microsoft YaHei UI" Foreground="#15344A" FontSize="15">
+ <Border Padding="28,22" Background="#F0F4F8"><Grid>
+  <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="336"/><RowDefinition Height="64"/><RowDefinition Height="38"/><RowDefinition/></Grid.RowDefinitions>
+  <TextBlock Name="Heading" FontSize="24" FontWeight="Bold"/>
+  <ComboBox Name="Rooms" HorizontalAlignment="Right" VerticalAlignment="Top" Width="222" Padding="12,6"/>
+  <Border Grid.Row="1" Background="#122D42" CornerRadius="12"><Canvas ClipToBounds="True" Name="Board"/></Border>
+  <TextBlock Grid.Row="2" Name="Summary" VerticalAlignment="Center" FontSize="16" FontWeight="DemiBold"/>
+  <Slider Grid.Row="3" Name="CursorBar" IsSnapToTickEnabled="True" TickFrequency="1" IsMoveToPointEnabled="True"/>
+  <StackPanel Orientation="Horizontal" Grid.Row="4" Height="38">
+   <Button Name="Back" Content="上一步" Width="84"/>
+   <Button Name="Run" Content="播放" Background="#0E756B" Foreground="White" Margin="8,0" Width="100"/>
+   <Button Name="Next" Content="下一步" Width="84"/>
+   <CheckBox Name="Overlay" Content="显示轨迹与判定" Margin="28,0" VerticalAlignment="Center" IsChecked="True"/>
+   <TextBlock Name="Stamp" FontFamily="Consolas" VerticalAlignment="Center"/>
+  </StackPanel>
+ </Grid></Border>
+</Window>

@@ -48,7 +48,7 @@
   <Grid.RowDefinitions><RowDefinition Height="88"/><RowDefinition Height="111"/><RowDefinition Height="251"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
   <StackPanel><TextBlock Name="Heading" FontSize="27" FontWeight="Bold"/><TextBlock Name="Subtitle" Style="{StaticResource muted}" Margin="1,7,0,0"/></StackPanel>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,0,0">
-   <Button Name="Reveal" Content="源码目录"/><Button Name="Build" Content="编译测试"/><Button Name="Play" Content="双人试玩" Background="#087F70" Foreground="White"/>
+   <Button Name="DebugView" Content="轨迹调试"/><Button Name="Evolve" Content="生成候选"/><Button Name="Reveal" Content="源码目录"/><Button Name="Build" Content="编译测试"/><Button Name="Play" Content="双人试玩" Background="#087F70" Foreground="White"/>
   </StackPanel>
   <Border Grid.Row="1" Style="{StaticResource card}" Margin="0,0,0,14">
    <UniformGrid Columns="3">

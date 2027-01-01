@@ -1,3 +1,4 @@
+import {grid,gridRust,program,synthesize} from './forge/world.mjs';
 import {analyze,course} from './forge/analyze.mjs';
 import {model,certify} from './forge/synthesis.mjs';
 import {lstatSync,copyFileSync,readFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync,renameSync,unlinkSync,closeSync,openSync,readdirSync} from 'node:fs';
@@ -13,11 +14,13 @@ const games=resolve('../Games/games');
 const read=f=>readFileSync(f,'utf8').replace(/\r\n/g,'\n');
 const encode=x=>JSON.stringify(x,null,2)+'\n';
 const template=(name,{id,title})=>read('tools/forge/'+name+'.in').replaceAll('@@ID@@',id).replaceAll('@@TITLE@@',title);
+const fromSource=g=>g.analysis.kind==='rule-grid'?grid(games,g.analysis,g.title):course(g.analysis,g.title);
 function files(m){
-    if(m.contract==='coop-runner/v1'){
-        const result={'src/model.rs':model(m)};
+    if(['rule-grid/v1','coop-runner/v1'].includes(m.contract)){
+        const grid=m.contract==='rule-grid/v1';
+        const result={'src/model.rs':grid?gridRust(m):model(m),'src/program.rs':program(m)};
         for(const f of ['package.json','Cargo.toml','Cargo.lock'])result[f]=template(f,m);
-        for(const f of ['main.rs','policy.rs'])result['src/'+f]=template('runner/'+f,m);
+        for(const f of grid?['main.rs','policy.rs']:['main.rs','policy.rs','navigation.rs'])result['src/'+f]=template((grid?'grid/':'runner/')+f,m);
         return result;
     }
     const result={'src/model.rs':rust(m)};
@@ -44,7 +47,7 @@ function list(filter){
         catch(e){
             try{
                 const a=analyze(games,g.id);
-                return {id:g.id,title:title.split('/')[0].trim(),installed,ready:a.kind==='coop-runner',analysis:a,reason:a.kind==='coop-runner'?undefined:'需要适配规则 · '+a.kind};
+                return {id:g.id,title:title.split('/')[0].trim(),installed,ready:['coop-runner','rule-grid'].includes(a.kind),analysis:a,reason:['coop-runner','rule-grid'].includes(a.kind)?undefined:'需要适配规则 · '+a.kind};
             }catch(error){
                 return {id:g.id,title,installed,ready:false,reason:error.message.slice(0,140)};
             }
@@ -69,7 +72,7 @@ function example(id,title){
     result['Cargo.toml']+='\n[package.metadata.servant]\nreproducible-msvc=true\n';
     return result;
 }
-async function generate(id,exampleTitle){
+async function generate(id,exampleTitle,upgrade=false){
     assert(slug(id),'Invalid game ID');
     mkdirSync('dist',{recursive:true});
     mkdirSync('target',{recursive:true});
@@ -85,15 +88,15 @@ async function generate(id,exampleTitle){
     try{
         stage('discover');
         const dir='games/'+id;
-        assert(!existsSync(dir),'Game workspace already exists');
+        assert(upgrade?existsSync(dir+'/origin.json'):!existsSync(dir),'Check game workspace and generation mode');
         let m;
         if(exampleTitle===undefined){
             const g=list(id)[0];
             assert(g?.ready,g?.reason||'Game contract unavailable');
             if(g.analysis){
                 report.analysis=g.analysis;
-                m=course(g.analysis,g.title);
-                report.source=m.digest;
+                m=fromSource(g);
+                report.source=m.digest;report.synthesis=synthesize(m);
             }else{
                 m=await compile(inspect(games,id),id,g.title);
                 report.states=m.states.length;report.goals=m.goal.filter(Boolean).length;report.source=m.rules;
@@ -104,6 +107,11 @@ async function generate(id,exampleTitle){
         mkdirSync(join(stageDir,'src'));
         if(m)writeFileSync(join(stageDir,'origin.json'),encode(m));
         for(const [path,s] of Object.entries(m?files(m):example(id,exampleTitle)))writeFileSync(join(stageDir,path),s);
+        if(upgrade){
+            const prior=JSON.parse(read(dir+'/origin.json'));
+            assert(m&&prior.contract===m.contract&&prior.id===m.id);
+            for(const f of ['package.json','Cargo.toml','Cargo.lock'])copyFileSync(join(dir,f),join(stageDir,f));
+        }
         stage('compile');
         if(m?.contract==='coop-runner/v1'){
             report.tests=certify(stageDir,m,report,stage);
@@ -119,6 +127,15 @@ async function generate(id,exampleTitle){
         writeFileSync(input,encode({op:'train',api:1,budget:2048,current:null}));
         const [trained]=JSON.parse(run(stageDir,exe,'--standalone','--input',input));
         assert(trained.length===(m?.states?.length??3) && trained.some(x=>x>0));
+        if(upgrade){
+            assert.deepEqual(JSON.parse(read(join(stageDir,'origin.json'))),m);
+            for(const [f,s] of Object.entries(files(m)))if(f.startsWith('src/'))assert.equal(read(join(stageDir,f)),s);
+            report.candidate=stageDir;
+            report.artifacts=readdirSync(join(stageDir,'target/out'));
+            console.log('Candidate',stageDir,report.synthesis);
+            stage('candidate');
+            return;
+        }
         stage('register');
         const lockfile=read('package-lock.json');
         const updated=JSON.parse(lockfile);
@@ -177,13 +194,14 @@ async function wizard(){
         }
         const g=supported.find(g=>g.id===id);
         assert(g,'未识别受支持的规则');
-        const model=g.analysis?course(g.analysis,g.title):await compile(inspect(games,id),id,g.title);
+        const model=g.analysis?fromSource(g):await compile(inspect(games,id),id,g.title);
         console.log(g.title,model.contract,'权限 game.window / presentation.suggest，输出 games/'+id);
         if((await rl.question('生成并编译测试？[y/N] ')).toLowerCase()==='y')await generate(id);
     }finally{rl.close();}
 }
 const [mode,id]=process.argv.slice(2);
 if(mode==='--game')await generate(id);
+else if(mode==='--evolve')await generate(id,undefined,true);
 else if(mode==='--new')await generate(id,process.argv[4]||'');
 else if(mode==='--inspect'){
     assert(slug(id));console.log(encode(analyze(games,id)));
@@ -197,9 +215,9 @@ else if(mode==='--verify'){
         const g=id?list(s)[0]:null;
         if(id)assert(g?.ready);
         if(g?.analysis){
-            const live=course(g.analysis,g.title);
+            const live=fromSource(g);
             const m=JSON.parse(read('games/'+s+'/origin.json'));
-            verify(s,{...live,hold:m.hold,...(m.flag?{flag:m.flag}:{})});
+            verify(s,live.rooms?live:{...live,hold:m.hold,...(m.flag?{flag:m.flag}:{})});
         }else verify(s,id?await compile(inspect(games,s),s,g.title):null);
     }
 }else{assert(!mode);await wizard();}

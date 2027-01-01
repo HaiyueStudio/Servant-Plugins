@@ -15,6 +15,10 @@ pub struct Driver {
     rpc: Process,
     policy: Value,
     game: String,
+    actor: String,
+    grant: Option<Vec<u8>>,
+    feedback: bool,
+    recorded: u64,
 }
 fn db() -> Result<Connection> {
     let db = Connection::open(crate::pipe::home()?.join("adapters/skills.sqlite3"))?;
@@ -42,7 +46,12 @@ impl Driver {
         let pkg = Package::inspect(&dir)?;
         ensure!(!pkg.pinned && !pkg.generated && !pkg.policy && pkg.id == id);
         let mut rpc = pkg.start(stop, training)?;
-        let catalog = Catalog::parse(rpc.call(json!({"op":"catalog"}))?)?;
+        let mut response = rpc.call(json!({"op":"catalog","cooperation_api":1}))?;
+        let feedback = response
+            .as_object_mut()
+            .and_then(|o| o.remove("cooperation_api"))
+            == Some(json!(1));
+        let catalog = Catalog::parse(response)?;
         ensure!(
             catalog.games.len() == 1
                 && catalog.games[0].id == game
@@ -67,6 +76,10 @@ impl Driver {
             rpc,
             policy,
             game: game.into(),
+            actor: actor.into(),
+            grant: None,
+            feedback,
+            recorded: 0,
         })
     }
     pub fn pid(&self) -> u32 {
@@ -89,9 +102,37 @@ impl Driver {
         if p["op"] == "start" {
             ensure!(p["game"] == self.game);
             p["parameters"] = self.policy.clone();
+            if self.feedback {
+                p["cooperation_api"] = json!(1);
+            }
+            let m = crate::memory::Memory::local(&self.actor)?;
+            if self.feedback
+                && let Some((grant, pace)) = prior(&m, &self.game, &self._package.version)?
+            {
+                self.grant = Some(grant);
+                if let Some(v) = pace {
+                    p["pace"] = json!(v);
+                }
+            }
         }
-        let mut s: Snapshot = serde_json::from_value(self.rpc.call(p)?)?;
+        let mut raw = self.rpc.call(p)?;
+        let outcome = raw.as_object_mut().and_then(|o| o.remove("cooperation"));
+        let mut s: Snapshot = serde_json::from_value(raw)?;
         ensure!(s.stats.is_none() && s.lease.is_none() && !s.training);
+        if s.ended
+            && s.done
+            && s.round > self.recorded
+            && let (Some(grant), Some(data)) = (&self.grant, outcome)
+        {
+            self.recorded = s.round;
+            record(
+                &crate::memory::Memory::local(&self.actor)?,
+                &self.game,
+                &self._package.version,
+                grant,
+                &data,
+            )?;
+        }
         s.target = None;
         s.callout = None;
         s.lesson = None;
@@ -214,4 +255,63 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
         d.policy = proposed;
     }
     Ok(report.join(" · "))
+}
+
+use crate::memory::Memory;
+fn prior(m: &Memory, game: &str, version: &str) -> Result<Option<(Vec<u8>, Option<i64>)>> {
+    if !m.learns_play()? {
+        return Ok(None);
+    }
+    m.db.execute(
+        "INSERT OR IGNORE INTO pace_grant SELECT scope,randomblob(16) FROM play_opt WHERE scope=?",
+        [&m.scope],
+    )?;
+    Ok(m.db.query_row("SELECT grant_id, CASE WHEN d.rounds>=2 THEN d.pace END FROM pace_grant g LEFT JOIN driver_pace d ON g.scope=d.scope AND driver=? AND version=? WHERE g.scope=?",params![game,version,m.scope],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
+}
+fn record(m: &Memory, game: &str, version: &str, grant: &[u8], v: &Value) -> Result<()> {
+    let (Some(pace @ 0..=100), Some(3..=100000), Some(won)) = (
+        v["pace"].as_i64(),
+        v["samples"].as_i64(),
+        v["won"].as_bool(),
+    ) else {
+        return Ok(());
+    };
+    m.db.execute("INSERT INTO driver_pace SELECT scope,?,?,1,?,? FROM pace_grant WHERE scope=? AND grant_id=?
+        ON CONFLICT(scope,driver,version) DO UPDATE SET rounds=rounds+1,
+        pace=(pace*3+excluded.pace+2)/4,success=(success*3+excluded.success+2)/4",
+        params![game,version,pace,100*(won as i64),m.scope,grant])?;
+    Ok(())
+}
+#[test]
+fn scoped_feedback() -> Result<()> {
+    let m = Memory::open(std::path::Path::new(":memory:"), "test")?;
+    assert!(prior(&m, "g", "1")?.is_none());
+    m.play_command("开启陪玩学习")?;
+    let key = prior(&m, "g", "1")?.unwrap().0;
+    let add = |pace| {
+        record(
+            &m,
+            "g",
+            "1",
+            &key,
+            &json!({"pace":pace,"samples":5,"won":true}),
+        )
+    };
+    add(1000)?;
+    add(20)?;
+    assert_eq!(prior(&m, "g", "1")?.unwrap().1, None);
+    add(100)?;
+    assert_eq!(prior(&m, "g", "1")?.unwrap().1, Some(40));
+    assert_eq!(prior(&m, "g", "2")?.unwrap().1, None);
+    m.play_command("关闭陪玩学习")?;
+    m.play_command("开启陪玩学习")?;
+    add(100)?;
+    assert_eq!(prior(&m, "g", "1")?.unwrap().1, Some(40));
+    m.play_command("忘记陪玩习惯")?;
+    assert_eq!(
+        m.db.query_row("SELECT count(*) FROM driver_pace", [], |r| r
+            .get::<_, i32>(0))?,
+        0
+    );
+    Ok(())
 }

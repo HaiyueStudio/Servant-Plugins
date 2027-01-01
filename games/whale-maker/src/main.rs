@@ -1,11 +1,15 @@
 #![windows_subsystem = "console"]
 mod model;
+mod navigation;
 mod policy;
+mod program;
 #[allow(dead_code)]
 #[path = "../../../packages/plugin-sdk/rust/protocol.rs"]
 mod protocol;
 #[path = "../../../packages/plugin-sdk/rust/service.rs"]
 mod service;
+#[path = "../../../packages/plugin-sdk/rust/world.rs"]
+mod world;
 use anyhow::{Context, Result, ensure};
 use model::*;
 use policy::Policy;
@@ -25,7 +29,7 @@ use windows_sys::{
 };
 
 const RULES: &str =
-    "A / D  移动      空格  按住跳跃      F2  接管搭档      P  暂停      R  重来    跃起触旗";
+    "A / D  移动      空格  按住跳跃      F2  接管搭档      P  暂停      R  重来   N  探索新关";
 use policy::Runner;
 fn manifest() -> Value {
     json!({"manifest_version":1,"id":"adapter.whale-maker","version":env!("CARGO_PKG_VERSION"),
@@ -42,6 +46,7 @@ fn parameters(p: &Value) -> Result<Policy> {
     Ok(params)
 }
 struct Game {
+    feedback: bool,
     hwnd: HWND,
     seq: u64,
     round: u64,
@@ -50,6 +55,12 @@ struct Game {
     dirty: bool,
     paused: bool,
     manual: bool,
+    seed: u32,
+    gaps: navigation::Course,
+    learned: Policy,
+    pace: Option<u64>,
+    active: u64,
+    total: u64,
     racers: [Runner; 2],
     keys: [bool; 256],
     done: bool,
@@ -66,6 +77,8 @@ impl Game {
         self.manual = false;
         self.keys = [false; 256];
         self.racers = [Runner::new(3.), Runner::new(4.)];
+        self.total = 0;
+        self.active = 0;
         self.elapsed = 0.;
         self.tick = Instant::now();
         self.hint();
@@ -97,12 +110,32 @@ impl Game {
                 b.jumps
             )
         };
+        if self.seed > 0 {
+            self.text += &format!(" · 探索 {}", self.seed)
+        }
+        if let Some(pace) = self.pace {
+            self.text += &format!(" · 节奏 {pace}")
+        }
     }
     fn key(&mut self, key: usize) {
         match key {
             80 => self.paused = !self.paused,
             113 => self.manual = !self.manual,
             82 => self.next(),
+            78 => {
+                let seed = (self.seed + 1) % 65;
+                let gaps = navigation::course(seed);
+                if let Some((plan, _)) = navigation::solve(gaps) {
+                    self.seed = seed;
+                    self.gaps = gaps;
+                    self.policy = if seed == 0 {
+                        self.learned.clone()
+                    } else {
+                        plan
+                    };
+                    self.next()
+                }
+            }
             _ => {}
         }
         self.hint()
@@ -120,13 +153,24 @@ impl Game {
         while self.elapsed >= 1. / HZ && !self.done {
             self.elapsed -= 1. / HZ;
             let k = &self.keys;
-            self.racers[0].drive(&self.policy, k[68] as i32 - k[65] as i32, k[32], false);
+            if !self.manual && (self.total > 0 || k[68] || k[65]) {
+                self.total += 1;
+                self.active += (k[68] || k[65]) as u64;
+            }
+            self.racers[0].drive_on(
+                &self.gaps,
+                &self.policy,
+                k[68] as i32 - k[65] as i32,
+                k[32],
+                false,
+            );
             let [a, b] = self.racers;
             let axis = if self.manual {
                 k[39] as i32 - k[37] as i32
             } else if b.h > 0.
-                || b.x < a.x + 2.0
-                || GAPS
+                || b.x < a.x + self.pace.map_or(2., |x| 0.8 + (x.min(100) as f64) * 0.014)
+                || self
+                    .gaps
                     .iter()
                     .any(|&(edge, _)| (0.0..4.0).contains(&(edge - b.x)) && a.x > edge - 4.)
             {
@@ -134,7 +178,7 @@ impl Game {
             } else {
                 0
             };
-            self.racers[1].drive(&self.policy, axis, k[13], !self.manual);
+            self.racers[1].drive_on(&self.gaps, &self.policy, axis, k[13], !self.manual);
             self.done =
                 self.racers.iter().any(|r| r.failed) || self.racers.iter().all(|r| r.arrived);
         }
@@ -259,7 +303,7 @@ impl Game {
             let [a, b] = self.racers;
             let camera = ((a.x + b.x) * 0.5 - 9.).clamp(0., GOAL - 18.);
             let screen = |x: f64| 22 + ((x - camera) * 38.) as i32;
-            let gap = |x: f64| GAPS.iter().any(|&(e, w)| x >= e && x < e + w);
+            let gap = |x: f64| self.gaps.iter().any(|&(e, w)| x >= e && x < e + w);
             label(
                 622,
                 21,
@@ -297,7 +341,7 @@ impl Game {
                 fill(u, 330, 38, 6, 0x90af44);
                 fill(u + 3, 345 + (x % 3) * 6, 22, 4, 0x796552);
             }
-            for (edge, w) in GAPS {
+            for (edge, w) in self.gaps {
                 label(
                     screen(edge + w / 2.) - 19,
                     357,
@@ -351,10 +395,17 @@ impl Game {
     fn reply(&mut self, p: &Value) -> Result<Value> {
         let op = p["op"].as_str().context("op")?;
         match op {
+            "explore" => {
+                let seed = p["seed"].as_u64().context("seed")?;
+                ensure!(seed <= u32::MAX as u64);
+                return navigation::trace(seed as u32).context("no safe route");
+            }
             "catalog" => {
-                return Ok(
-                    json!({"games":[{"id":ID,"name":NAME,"aliases":[ID],"controls":RULES,"modes":false,"adaptive":false,"tactical":false}],"help":RULES}),
-                );
+                let mut info = json!({"games":[{"id":ID,"name":NAME,"aliases":[ID],"controls":RULES,"modes":false,"adaptive":false,"tactical":false}],"help":RULES});
+                if p["cooperation_api"] == 1 {
+                    info["cooperation_api"] = json!(1);
+                }
+                return Ok(info);
             }
             "train" => {
                 ensure!(p["api"] == 1);
@@ -381,6 +432,9 @@ impl Game {
             ensure!(self.closed && p["game"] == ID);
             self.session = session.into();
             self.policy = parameters(&p["parameters"])?;
+            self.learned = self.policy.clone();
+            self.pace = p["pace"].as_u64();
+            self.feedback = p["cooperation_api"] == 1;
             self.open()?;
         } else {
             ensure!(self.session == session);
@@ -416,15 +470,19 @@ impl Game {
         } else {
             "playing"
         };
-        Ok(
-            json!({"session":session,"seq":self.seq,"round":self.round,"open":!self.closed,
+        let mut snapshot = json!({"session":session,"seq":self.seq,"round":self.round,"open":!self.closed,
             "phase":phase,"playing":phase=="playing","training":false,"ended":phase=="ended",
-            "done":phase=="ended","seeded":false,"notice":(self.done||matches!(op,"scene"|"start")).then_some(&self.text)}),
-        )
+            "cooperation":{"pace":self.active*100/self.total.max(1),"samples":self.total/30,"won":self.racers.iter().all(|x|x.arrived)},
+            "done":phase=="ended","seeded":false,"notice":(self.done||matches!(op,"scene"|"start")).then_some(&self.text)});
+        if !self.feedback || !self.done {
+            snapshot.as_object_mut().unwrap().remove("cooperation");
+        }
+        Ok(snapshot)
     }
 }
 fn main() -> Result<()> {
     let g = Rc::new(RefCell::new(Game {
+        feedback: false,
         hwnd: null_mut(),
         session: String::new(),
         seq: 0,
@@ -437,6 +495,12 @@ fn main() -> Result<()> {
         tick: Instant::now(),
         elapsed: 0.,
         keys: [false; 256],
+        seed: 0,
+        gaps: GAPS,
+        learned: vec![],
+        pace: None,
+        active: 0,
+        total: 0,
         racers: [Runner::new(3.), Runner::new(4.)],
         policy: vec![0; N],
         text: String::new(),

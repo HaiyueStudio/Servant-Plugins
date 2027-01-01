@@ -30,6 +30,7 @@ impl Memory {
             "play_opt",
             "play_bias",
             "play_team",
+            "driver_pace",
             "battle_profile",
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE scope=?"), [&self.scope])?;

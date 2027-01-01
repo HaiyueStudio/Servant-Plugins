@@ -7,7 +7,7 @@ $root=(Resolve-Path "$PSScriptRoot/..").Path
 Push-Location $root
 try {
 $ui=[Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText("$PSScriptRoot/workbench.xaml"))
-foreach($name in 'Projects','Count','Scan','Heading','Subtitle','Play','Build','Reveal','Source','Runtime','Result','Revision','Stages','Legend','Chart','Log','State','Footer'){
+foreach($name in 'DebugView','Evolve','Projects','Count','Scan','Heading','Subtitle','Play','Build','Reveal','Source','Runtime','Result','Revision','Stages','Legend','Chart','Log','State','Footer'){
     Set-Variable -Name $name -Value $ui.FindName($name)
 }
 function Read-Report($path){
@@ -27,7 +27,8 @@ function Show-Project {
     $Source.Text=if($g.analysis){"$($g.analysis.files) 个文件"}elseif($g.ready){'投影解谜'}else{'未识别'}
     $Runtime.Text=if($g.installed){'Rust  ·  独立驱动'}elseif($g.ready){'可生成独立驱动'}else{'待适配'}
     $Play.Content=if($id -eq 'whale-maker'){'双人试玩'}else{'对局验收'}
-    $Play.IsEnabled=$g.installed -and $id -in 'whale-maker','valley-of-light'
+    $DebugView.IsEnabled=$Evolve.IsEnabled=$g.installed -and $id -in 'whale-maker','dafeiyu'
+    $Play.IsEnabled=$DebugView.IsEnabled -or $id -eq 'valley-of-light'
     $Build.Content=if($g.installed){'编译测试'}elseif($g.ready){'生成插件'}else{'查看接口'}
     $Build.IsEnabled=$true
     $dev=Read-Report "games/$id/development.json"
@@ -52,11 +53,11 @@ function Show-Project {
     $Legend.Text='暂无本机训练记录'
     $history=$null
     if($id -eq 'whale-maker'){
-        $latest=Get-Item -LiteralPath 'evidence/p06-online/policy.json','evidence/p06-upgrade/policy.json','evidence/p06-local/policy.json' -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending|Select-Object -First 1
+        $latest=Get-Item -LiteralPath 'evidence/p07-online/policy.json','evidence/p07-local/policy.json','evidence/p07-upgrade/policy.json','evidence/p06-online/policy.json','evidence/p06-upgrade/policy.json','evidence/p06-local/policy.json' -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending|Select-Object -First 1
         if($latest){$history=Read-Report $latest.FullName}
     }
     if($history){
-        $Legend.Text='留出组总分   /   '+$(if($latest.Directory.Name -in 'p06-online','p06-upgrade'){'在线安装'}else{'本地安装'})
+        $Legend.Text='留出组总分   /   '+$(if($latest.Directory.Name -in 'p07-online','p07-upgrade','p06-online','p06-upgrade'){'在线安装'}else{'本地安装'})
         $rows=@($history.trials|Where-Object {$_[4] -eq 'accepted'})
         $values=@($rows[0][2])+@($rows|ForEach-Object {$_[3]})
         $max=($values|Measure-Object -Maximum).Maximum
@@ -68,6 +69,11 @@ function Show-Project {
             $v=[Windows.Controls.TextBlock]::new();$v.Margin='12,0,0,0';$v.Text=('{0:N0}' -f $values[$i]);$v.FontFamily='Consolas'
             foreach($item in $l,$b,$v){[void]$bar.Children.Add($item)}
             [void]$Chart.Children.Add($bar)
+        }
+    }elseif($id -eq 'dafeiyu' -and (Test-Path evidence/debug/dafeiyu.json)){
+        $Legend.Text='搜索展开量    /    基线与训练后'
+        foreach($q in (Read-Report evidence/debug/dafeiyu.json).data){
+            Add-Line $Chart "第 $($q.level) 关    $($q.before)   →   $($q.expanded)     ·     $($q.actions.Length) 步" '#087F70'
         }
     }else{Add-Line $Chart '运行对局验收后查看已记录的收益。'}
     $State.Text='就绪'
@@ -103,7 +109,7 @@ function Start-JobUI($action,[string]$exe,[string[]]$arguments){
     foreach($arg in $arguments){$p.ArgumentList.Add($arg)}
     $child=[Diagnostics.Process]::Start($p)
     $script:job=@{name=$action;child=$child;output=$child.StandardOutput.ReadToEndAsync();error=$child.StandardError.ReadToEndAsync();start=Get-Date}
-    foreach($control in $Projects,$Play,$Build,$Scan){$control.IsEnabled=$false}
+    foreach($control in $Projects,$Play,$Build,$Scan,$DebugView,$Evolve){$control.IsEnabled=$false}
     $State.Text=$action
     $Log.Text="正在运行   $action"
     $timer.Start()
@@ -141,8 +147,16 @@ $Build.Add_Click({
 })
 $Play.Add_Click({
     $id=$Projects.SelectedItem.Tag.id
-    $gate=if($id -eq 'whale-maker'){'tools/check-p06.ps1'}else{'tools/check-p05.ps1'}
+    $gate=if($id -in 'whale-maker','dafeiyu'){'tools/check-p07.ps1'}else{'tools/check-p05.ps1'}
     Start-JobUI '隔离对局验收' pwsh @('-NoProfile','-Command',"& ./tools/build-driver.ps1 -Id $id -Catalog; if (`$?) { & ./$gate } else {exit 1}")
+})
+$Evolve.Add_Click({
+    Start-JobUI '生成候选' node @('tools/forge.mjs','--evolve',$Projects.SelectedItem.Tag.id)
+})
+$DebugView.Add_Click({
+    $id=$Projects.SelectedItem.Tag.id
+    if($id -notin 'whale-maker','dafeiyu'){return}
+    Start-JobUI '采集与回放' pwsh @('-NoProfile','-STA','-File','tools/collect.ps1','-View',$id)
 })
 $Reveal.Add_Click({
     $g=$Projects.SelectedItem.Tag

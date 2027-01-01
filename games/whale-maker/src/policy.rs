@@ -33,6 +33,16 @@ impl Runner {
         }
     }
     pub fn drive(&mut self, policy: &Policy, axis: i32, jump: bool, auto: bool) {
+        self.drive_on(&GAPS, policy, axis, jump, auto)
+    }
+    pub fn drive_on(
+        &mut self,
+        gaps: &crate::navigation::Course,
+        policy: &Policy,
+        axis: i32,
+        jump: bool,
+        auto: bool,
+    ) {
         if self.failed || self.arrived {
             return;
         }
@@ -43,7 +53,7 @@ impl Runner {
             if FLAG_TICKS > 0 && self.x >= GOAL - FLAG_LEAD {
                 self.held = FLAG_TICKS;
             }
-            for (i, &(edge, _)) in GAPS.iter().enumerate() {
+            for (i, &(edge, _)) in gaps.iter().enumerate() {
                 if (0.0..=LEAD).contains(&(edge - self.x)) {
                     self.held = duration(policy, i);
                     break;
@@ -65,7 +75,7 @@ impl Runner {
         self.h = (self.h + self.vy * dt).max(0.);
         if self.h == 0. {
             self.vy = 0.;
-            self.failed = GAPS
+            self.failed = gaps
                 .iter()
                 .any(|&(edge, w)| self.x >= edge && self.x < edge + w);
         }

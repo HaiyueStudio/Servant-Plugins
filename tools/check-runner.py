@@ -39,6 +39,24 @@ def play(s):
         user.GetWindowThreadProcessId(hwnd,win.byref(owner))
         assert owner.value==pid.value and s.child.poll() is None
         assert user.PostMessageW(hwnd,0x100 if down else 0x101,vk,0)
+    if '--explore' in sys.argv:
+        results={}
+        for seed in range(1,65):
+            send(78,True)
+            send(78,False)
+            if seed in (1,17,43,64):
+                time.sleep(.17)
+                s.call('战场感知')
+                status=s.wait('探索 '+str(seed))
+                results[seed]=[int(v) for v in re.search(r'跳跃 (\d+) / (\d+) / (\d+) 帧',status).groups()]
+        send(78,True)
+        send(78,False)
+        time.sleep(.2)
+        s.call('战场感知')
+        msg=s.wait('已载入训练策略')
+        assert '探索' not in msg,msg
+        (out/'explored.json').write_text(json.dumps(results))
+        print('PASS installed navigation',results,flush=True)
     # P1 only. The installed driver runs P2 and computes both collisions.
     send(68,True)
     start=time.monotonic()

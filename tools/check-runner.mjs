@@ -9,12 +9,19 @@ const dir=probe?resolve(process.argv[3]):resolve('evidence',process.argv[2]||'p0
 const plan=JSON.parse(readFileSync(dir+'/policy.json'));
 const m=JSON.parse(readFileSync(probe?dir+'/origin.json':'games/whale-maker/origin.json'));
 const width=60,height=32,floor=20;
+function createCourse(m){
 const cells=Array(width*height).fill('.');
 for(let x=0;x<width;x++)if(!m.gaps.some(([start,len])=>x>=start&&x<start+len))
     for(let y=floor;y<height;y++)cells[y*width+x]='#';
 cells[(floor-1)*width+m.goal]='E';
-const course={version:1,name:'双人潮汐赛道',width,height,cells,spawn:[3,floor-.8],properties:{},
+return {version:1,name:'双人潮汐赛道',width,height,cells,spawn:[3,floor-.8],properties:{},
     rules:{revision:1,rewards:'score',freezing:'timed',pipes:'reference'}};
+}
+const extra=process.argv.includes('--explore')?JSON.parse(readFileSync('evidence/debug/whale-maker.json')).data:[];
+if(extra.length){
+    const live=JSON.parse(readFileSync(dir+'/explored.json'));
+    for(const q of extra)assert.deepEqual(live[q.seed],q.holds,'Installed driver and local build disagree');
+}
 const result=await runChromeWebGpuFixture({
     root:resolve('../Games'),fixture:'games/whale-maker/index.html',query:{verify:1},
     timeoutMs:120000,disableDx12InfoCollection:true,visualCapture:{viewportWidth:1280,viewportHeight:860},
@@ -31,11 +38,12 @@ const result=await runChromeWebGpuFixture({
         assert.equal(await evaluate('document.body.dataset.renderStatus'),'passed');
         const game=(fn,...args)=>evaluate('('+fn+')(window.__whaleMaker,...'+JSON.stringify(args)+')');
         const checks=[];
-        for(const [label,holds] of Object.entries({baseline:plan.baseline,trained:plan.trained})){
+        const cases=[['baseline',plan.baseline,m],['trained',plan.trained,m],...extra.map(q=>['course-'+q.seed,q.holds,{...m,gaps:q.gaps}])];
+        for(const [label,holds,layout] of cases){
             await game((g,level)=>{
                 g.controls.count=2;g.editAreaId='main';g.areaRoot=undefined;g.editing=false;g.campaignActive=false;
                 g.state.phase='playing';g.level=level;g.restart();g.clearControls();g.paused=true;g.draw();
-            },course);
+            },createCourse(layout));
             const data=await game((g,m,holds)=>{
                 g.paused=false;
                 const dt=1/m.physics.hz;
@@ -65,9 +73,9 @@ const result=await runChromeWebGpuFixture({
                 const c=g.state.coop;
                 return {ticks,phase:g.state.phase,arrivals:c.arrivals.filter(Boolean).length,events,
                     recovered:c.recovery.some(Boolean),positions:[g.state.player,c.players[1].player].map(p=>[p.x,p.y])};
-            },m,holds);
+            },layout,holds);
             console.log(label,JSON.stringify(data));
-            checks.push({label,...data});
+            checks.push({label,gaps:layout.gaps,...data});
             await delay(160);
             const {result}=await cdp.call('Page.captureScreenshot',{format:'png'});
             writeFileSync(dir+'/'+label+'.png',Buffer.from(result.data,'base64'));
@@ -78,7 +86,9 @@ const result=await runChromeWebGpuFixture({
         assert.equal(checks[1].phase,'won');
         assert.equal(checks[1].arrivals,2);
         assert.equal(checks[1].events.filter(e=>e.player===2).length,m.flag?4:3);
-        assert(!checks[1].recovered);
+        for(const q of checks.slice(1)){
+            assert(!q.recovered&&q.phase==='won'&&q.arrivals===2,q.label);
+        }
         }
         await game((g,checks)=>{
             g.destroy();

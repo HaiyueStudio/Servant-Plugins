@@ -77,9 +77,10 @@ export function analyze(root,id,entry='main.ts'){
         }
         visit(tree);
     }
-    const selected=fn.filter(f=>/^(step|tick|update|move|route|project|configureCoop|create|transition|advance|apply|simulate|resolve|reset|paths|snap)/i.test(f.name));
+    const selected=fn.filter(f=>/^(createRuleReader|step|tick|update|move|route|project|configureCoop|create|transition|advance|apply|simulate|resolve|reset|paths|snap)/i.test(f.name));
     const step=selected.find(f=>f.name==='stepCoop'&&f.params.length===3&&calls.has(f.name));
     const brief={id,files:Object.keys(files).length,digest:sha(JSON.stringify(files)),keys:[...keys].sort(),interfaces:selected.slice(0,28).map(f=>f.name)};
+    if(brief.interfaces.includes("createRuleReader")&&brief.interfaces.includes("advance"))return {...brief,kind:"rule-grid"};
     if(!step||!selected.some(f=>f.name==='configureCoop')||!bindings.ACTIONS||!bindings.keyboardDefaults){
         return {...brief,kind:brief.interfaces.includes('route')?'navigation':keys.size?'keyboard':'unknown'};
     }

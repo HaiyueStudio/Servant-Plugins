@@ -32,6 +32,7 @@
     "check:forge": "node tools/forge.mjs --verify",
     "check:p05": "pwsh -NoProfile -File tools/check-p05.ps1",
     "release:plugins": "python tools/release.py",
+    "check:p07": "pwsh -NoProfile -File tools/check-p07.ps1",
     "check:p06": "pwsh -NoProfile -File tools/check-p06.ps1",
     "workbench": "pwsh -NoProfile -STA -File tools/workbench.ps1"
   },

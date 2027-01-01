@@ -8,6 +8,9 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 pub const SCHEMA:&str="CREATE TABLE IF NOT EXISTS play_opt(scope TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS play_share(scope TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS driver_pace(scope TEXT,driver TEXT,version TEXT,rounds INTEGER,pace INTEGER,success INTEGER,PRIMARY KEY(scope,driver,version));
+CREATE TABLE IF NOT EXISTS pace_grant(scope TEXT PRIMARY KEY,grant_id BLOB);
+CREATE TRIGGER IF NOT EXISTS revoke_pace AFTER DELETE ON play_opt BEGIN DELETE FROM pace_grant WHERE scope=old.scope; END;
 CREATE TABLE IF NOT EXISTS play_team(scope TEXT NOT NULL,game TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(scope,game));
 CREATE TABLE IF NOT EXISTS play_bias(scope TEXT NOT NULL,game TEXT NOT NULL,bias INTEGER NOT NULL,PRIMARY KEY(scope,game));";
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -85,6 +88,7 @@ impl Memory {
                 tx.execute("DELETE FROM play_share WHERE scope=?", [&self.scope])?;
                 tx.execute("DELETE FROM play_opt WHERE scope=?", [&self.scope])?;
                 tx.execute("DELETE FROM play_bias WHERE scope=?", [&self.scope])?;
+                tx.execute("DELETE FROM driver_pace WHERE scope=?", [&self.scope])?;
                 tx.execute("DELETE FROM play_team WHERE scope=?", [&self.scope])?;
                 tx.commit()?;
                 return Ok("已删除当前范围的陪玩偏好并关闭跨局学习。".into());
@@ -99,9 +103,23 @@ impl Memory {
         if cmd == "关闭陪玩学习" {
             text = "跨局学习已关闭，保留已有偏好。";
         }
+        let mut stmt=self.db.prepare("SELECT driver,rounds,pace,success FROM driver_pace WHERE scope=? ORDER BY rowid DESC LIMIT 5")?;
+        let mut summary = String::new();
+        for r in stmt.query_map([&self.scope], |row| {
+            Ok(format!(
+                "\n{} · {} 局 · 节奏 {} · 成功趋势 {}%",
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?
+            ))
+        })? {
+            summary.push_str(&r?);
+        }
         Ok(format!(
-            "{}{}",
+            "{}{}{}",
             text,
+            summary,
             self.play_summary()?.unwrap_or_default()
         ))
     }
