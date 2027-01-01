@@ -5,7 +5,7 @@ import './cube-lab.js';
 import './expedition.js';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import * as r from '../../Games/games/rubiks-cube/rules/model.ts';
+import * as r from '../../../../Games/games/rubiks-cube/rules/model.ts';
 let api;
 const read=f=>JSON.parse(readFileSync(new URL('../'+f,import.meta.url)));
 runInNewContext(read('assets/cube/expected.json').js,{installCube:a=>api=a},{timeout:1000});

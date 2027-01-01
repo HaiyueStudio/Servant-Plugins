@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { port as merge } from '../../Games/games/2048/rules/port.mjs';
-import { port as crate } from '../../Games/games/sokoban-3d/rules/port.mjs';
+import { port as merge } from '../../../../Games/games/2048/rules/port.mjs';
+import { port as crate } from '../../../../Games/games/sokoban-3d/rules/port.mjs';
 import { trial, episode, accepted } from './lab.mjs';
 import designs from './design-fixture.json' with { type: 'json' };
 import { compile, route, bestAction } from './program.mjs';
 
 const levels = JSON.parse(
-  readFileSync(new URL('../../Games/games/sokoban-3d/levels.json', import.meta.url)),
+  readFileSync(new URL('../../../../Games/games/sokoban-3d/levels.json', import.meta.url)),
 ).levels;
 for (const text of ['P1L', 'P1Gaa', 'P1G0', 'P1Xb', 'P1GaA', 'P1Lalert(1)', 'P1G' + 'abA'.repeat(30)])
   assert.throws(() => compile(text));

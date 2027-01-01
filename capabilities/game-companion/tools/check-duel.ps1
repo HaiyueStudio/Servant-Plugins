@@ -6,7 +6,8 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $exePath=(Resolve-Path -LiteralPath $Exe).Path
     New-Item -ItemType Directory -Path $Evidence -Force|Out-Null
-    node --conditions=import tools/daily.mjs ..\Engine --check
+    Push-Location "$PSScriptRoot/../../../authoring"
+    try { node --conditions=import tools/daily.mjs ../../Engine --check } finally { Pop-Location }
     if($LASTEXITCODE){throw 'HYA mismatch'}
     foreach($game in $Games){
         $variants=if($game -eq 'path'){@('shared','race')}else{@('duel')}

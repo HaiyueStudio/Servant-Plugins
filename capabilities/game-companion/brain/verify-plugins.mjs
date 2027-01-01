@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {compile,randomFor} from './program.mjs';
-import {compilePolicy} from '../../Games/games/shared/companion/Adapter.ts';
+import {compilePolicy} from '../../../../Games/games/shared/companion/Adapter.ts';
 import {posterior} from './frontier.mjs';
 const path=process.argv[2]||'dist/HaiyuePet-Search.exe';
 const cache=new Map();

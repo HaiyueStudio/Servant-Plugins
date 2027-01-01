@@ -1,6 +1,7 @@
 #requires -Version 7.4
 param([Parameter(Mandatory)][string]$HostExe)
 $ErrorActionPreference='Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $exe=(Resolve-Path -LiteralPath $HostExe).Path
 $before=(Get-FileHash -LiteralPath $exe).Hash
 $oldLocal=$env:LOCALAPPDATA

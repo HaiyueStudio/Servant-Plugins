@@ -1,6 +1,6 @@
-import { port as sudoku } from '../../Games/games/sudoku/rules/port.mjs';
-import { port as gems } from '../../Games/games/match-3/rules/port.mjs';
-import { port as blocks } from '../../Games/games/tetris/rules/port.mjs';
+import { port as sudoku } from '../../../../Games/games/sudoku/rules/port.mjs';
+import { port as gems } from '../../../../Games/games/match-3/rules/port.mjs';
+import { port as blocks } from '../../../../Games/games/tetris/rules/port.mjs';
 import { compile, randomFor } from './program.mjs';
 
 export const games = new Map([sudoku, gems, blocks].map((api) => [api.rules.id, api]));

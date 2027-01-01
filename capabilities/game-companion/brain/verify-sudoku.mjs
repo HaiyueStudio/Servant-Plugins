@@ -1,8 +1,8 @@
 // Independent validation of every elimination, not just the final score.
 // The generator's answer stays in this test harness, never in the tutor.
 import assert from 'node:assert/strict';
-import {generateSudokuPuzzle} from '../../Games/games/sudoku/rules/rules.ts';
-import {lesson,verify} from '../../Games/games/sudoku/rules/logic.ts';
+import {generateSudokuPuzzle} from '../../../../Games/games/sudoku/rules/rules.ts';
+import {lesson,verify} from '../../../../Games/games/sudoku/rules/logic.ts';
 const stats={games:0,byLogic:0,fallbacks:0,placements:0,eliminations:0,techniques:{}};
 let seed=0;
 const rng=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2**32);

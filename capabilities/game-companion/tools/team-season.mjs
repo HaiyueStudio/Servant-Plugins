@@ -1,7 +1,7 @@
 // Paired deterministic tests. Both sides of each comparison get the exact same
 // player inputs, map and PRNG seed. Only one carries the prior game's profile.
 import {Companion} from './fixtures/adapter022.ts';
-import {createGame,stepGame,canMove} from '../../Games/games/tank-battle/rules/rules.ts';
+import {createGame,stepGame,canMove} from '../../../../Games/games/tank-battle/rules/rules.ts';
 import {Wingman,Coordination,lane} from './fixtures/wingman022.ts';
 import {writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';

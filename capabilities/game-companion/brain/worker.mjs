@@ -1,5 +1,5 @@
-import { port as merge } from '../../Games/games/2048/rules/port.mjs';
-import { port as crate } from '../../Games/games/sokoban-3d/rules/port.mjs';
+import { port as merge } from '../../../../Games/games/2048/rules/port.mjs';
+import { port as crate } from '../../../../Games/games/sokoban-3d/rules/port.mjs';
 import { compile, route, bestAction } from './program.mjs';
 import { trial, accepted } from './lab.mjs';
 import { games, decide } from './search.mjs';
@@ -7,7 +7,7 @@ import { evolve } from './evolve.mjs';
 const catalog = new Map([merge, crate].map((api) => [api.rules.id, api]));
 
 import { mineWorker } from './mines.mjs';
-import {enablePlugins} from '../../Games/games/shared/companion/native.mjs';
+import {enablePlugins} from '../../../../Games/games/shared/companion/native.mjs';
 import { rustMove, rustTrial } from './rust.mjs';
 let sessionCode;
 self.onmessage = async ({ data }) => {

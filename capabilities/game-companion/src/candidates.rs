@@ -10,10 +10,12 @@ pub(super) mod archive;
 mod runtime_upgrade;
 
 fn pins() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    include_str!("kit-pins.txt").lines().filter_map(|line| {
-        let mut parts = line.split_whitespace();
-        Some((parts.next()?, parts.next()?, parts.next()?))
-    })
+    include_str!(concat!(env!("OUT_DIR"), "/kit-pins.txt"))
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            Some((parts.next()?, parts.next()?, parts.next()?))
+        })
 }
 pub fn kits() -> Vec<&'static str> {
     pins().map(|p| p.0).collect()
@@ -638,12 +640,20 @@ fn inputs(root: &Path, k: &Kit) -> Result<(Value, String)> {
     let checkout = if let Some(p) = std::env::var_os("HAIYUE_GAMES_ROOT") {
         PathBuf::from(p).join("games").join(&k.game)
     } else {
-        let Some(dir) = root
-            .canonicalize()?
-            .ancestors()
-            .nth(3)
-            .map(|p| p.join("Games/games").join(&k.game))
-        else {
+        // Only recognize the exact monorepo layout. Installed archives keep the
+        // previous sibling lookup and fall back to their pinned snapshot.
+        let here = root.canonicalize()?;
+        let base = here.ancestors().nth(3);
+        let workspace = match base {
+            Some(path)
+                if path.ends_with("capabilities")
+                    && here.ends_with("game-companion/dist/game-kits") =>
+            {
+                path.parent().and_then(Path::parent)
+            }
+            other => other,
+        };
+        let Some(dir) = workspace.map(|p| p.join("Games/games").join(&k.game)) else {
             return Ok((source, "发行源码快照".into()));
         };
         if !dir.try_exists()? {

@@ -1,0 +1,15 @@
+{
+  "name": "@servant/avatar-whale",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "kind": "avatar",
+    "id": "haiyue.whale"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "npm run validate && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "npm run validate"
+  }
+}

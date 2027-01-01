@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([string]$Games="$PSScriptRoot\..\..\Games",[switch]$Built)
+param([string]$Games="$PSScriptRoot\..\..\..\..\Games",[switch]$Built)
 $ErrorActionPreference='Stop'
 $target=Join-Path $PSScriptRoot '..\assets\arcade'
 Push-Location $Games

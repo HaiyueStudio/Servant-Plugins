@@ -5,13 +5,13 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 const hook = registerHooks({ resolve(s, c, n) { return n(/^\.{1,2}\//.test(s) && !/\.[a-z0-9]+$/i.test(s) ? s+'.ts' : s, c); } });
-const { evolve } = await import('../../Games/games/shared/companion/lab.mjs');
-const { compilePolicy } = await import('../../Games/games/shared/companion/Adapter.ts');
-const { pathArena, pathLevel } = await import('../../Games/games/entanglement-path/game/Arena.ts');
-const { pathChoice } = await import('../../Games/games/entanglement-path/game/Partner.ts');
-const { VersusMatch, greedyChoice } = await import('../../Games/games/entanglement-path/game/VersusRules.ts');
+const { evolve } = await import('../../../../Games/games/shared/companion/lab.mjs');
+const { compilePolicy } = await import('../../../../Games/games/shared/companion/Adapter.ts');
+const { pathArena, pathLevel } = await import('../../../../Games/games/entanglement-path/game/Arena.ts');
+const { pathChoice } = await import('../../../../Games/games/entanglement-path/game/Partner.ts');
+const { VersusMatch, greedyChoice } = await import('../../../../Games/games/entanglement-path/game/VersusRules.ts');
 const verify=process.argv.includes('--confirm');
-const tournament=verify||process.argv.includes('--challenger')?await import('../../Games/games/entanglement-path/game/Tournament.mjs'):null;
+const tournament=verify||process.argv.includes('--challenger')?await import('../../../../Games/games/entanglement-path/game/Tournament.mjs'):null;
 hook.deregister();
 
 function duel(level, seed, style, mode, code) {

@@ -15,7 +15,7 @@ const raw=js(graph.rules);
 assert.throws(()=>teamRules(raw.replace('this.hits++;','this.hits+=1;')));
 assert.throws(()=>teamView(''));
 teamView(js(graph.file));
-const pkg=new URL('../../Games/node_modules/@haiyue/engine/package.json',import.meta.url);
+const pkg=new URL('../../../../Games/node_modules/@haiyue/engine/package.json',import.meta.url);
 const nav='@haiyue/engine/navigation';
 const patched=teamRules(raw).replace(nav,new URL(JSON.parse(readFileSync(pkg)).exports['./navigation'].import,pkg).href);
 const r=await import('data:text/javascript;base64,'+Buffer.from(patched).toString('base64'));

@@ -4,7 +4,7 @@ import {runInNewContext} from 'node:vm';
 import {collect,entries,ts} from './analyze-games.mjs';
 import './race-compiler.js';
 import './race-lab.js';
-import * as rules from '../../Games/games/neon-circuit/rules/RaceRules.ts';
+import * as rules from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
 import assert from 'node:assert/strict';
 const a=RaceCompiler.compile(ts,collect(entries.find(e=>e.id==='neon-circuit')));
 assert.deepEqual(a,JSON.parse(readFileSync(new URL('../assets/race/expected.json',import.meta.url))));

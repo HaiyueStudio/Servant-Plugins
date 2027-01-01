@@ -1,6 +1,6 @@
 // Offline evaluation of an already validated response. No model requests.
 import { readFileSync } from 'node:fs';
-import { port } from '../../Games/games/2048/rules/port.mjs';
+import { port } from '../../../../Games/games/2048/rules/port.mjs';
 import { compile } from './program.mjs';
 import { trial, episode, accepted } from './lab.mjs';
 const proposals = JSON.parse(readFileSync(new URL('../evidence/planner/live-2048.json', import.meta.url)));

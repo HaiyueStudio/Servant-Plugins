@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const pet=fileURLToPath(new URL('..',import.meta.url));
 const out=resolve(pet,'assets/calendar');
 mkdirSync(out,{recursive:true});
-process.chdir(resolve(pet,'../Games'));
+process.chdir(resolve(pet,'../../../Games'));
 const id='triangle-calendar-puzzle';
 process.env.GAME_FILTER=id;
 const game=resolve('games',id);

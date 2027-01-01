@@ -5,8 +5,8 @@ import {strict as assert} from 'node:assert';
 import './race-lab.js';
 import './course-lab.js';
 import './blade-lab.js';
-import * as road from '../../Games/games/neon-circuit/rules/RaceRules.ts';
-import * as blade from '../../Games/games/fruit-ninja/rules/model.ts';
+import * as road from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
+import * as blade from '../../../../Games/games/fruit-ninja/rules/model.ts';
 function fixture(name,install){
   const a=JSON.parse(readFileSync(new URL('../assets/'+name+'/expected.json',import.meta.url)));
   let api;

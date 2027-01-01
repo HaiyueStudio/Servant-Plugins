@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 
-import {circuitById,circuitTrack,TOTAL_LAPS} from '../../Games/games/neon-circuit/rules/RaceRules.ts';
+import {circuitById,circuitTrack,TOTAL_LAPS} from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
 const load=name=>JSON.parse(readFileSync(new URL('../evidence/h12-'+name+'.json',import.meta.url)));
 const racing=load('racing'), blade=load('blade');
 for(const [id,receipt] of [['local.race',racing],['local.fruit',blade]]){

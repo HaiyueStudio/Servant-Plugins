@@ -1,7 +1,7 @@
 // Historical 0.23 experiment. Run from Pet. Disjoint development and evaluation cohorts. Same input schedule
 // as team-season.mjs, even on a respawn. No rewards for surviving a timeout.
 import {Companion} from './fixtures/v023/Adapter.ts';
-import {createGame,stepGame,canMove} from '../../Games/games/tank-battle/rules/rules.ts';
+import {createGame,stepGame,canMove} from '../../../../Games/games/tank-battle/rules/rules.ts';
 import {Pilot} from './fixtures/v023/companion.ts';
 import {writeFileSync,readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';

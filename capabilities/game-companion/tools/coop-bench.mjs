@@ -3,17 +3,17 @@
 import {registerHooks} from 'node:module';
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
-import {Companion} from '../../Games/games/shared/companion/Adapter.ts';
+import {Companion} from '../../../../Games/games/shared/companion/Adapter.ts';
 const hook=registerHooks({resolve(s,c,next){
   return next(/\/(frontline-fps|session|ink-twin)\//.test(c.parentURL??'')&&s.startsWith('.')&&!/\.[a-z]+$/i.test(s)?s+'.ts':s,c);
 }});
-const {createMatch,tick,STEP,botCommand}=await import('../../Games/games/frontline-fps/rules/model.ts');
-const {Support}=await import('../../Games/games/frontline-fps/rules/companion.ts');
-const {Squad}=await import('../../Games/games/frontline-fps/rules/squad.ts');
-const {humanEffort}=await import('../../Games/games/frontline-fps/rules/scene.ts');
-const {createPuzzle,newGame,move}=await import('../../Games/games/ink-twin/rules/model.ts');
-const {livePlan,boardView}=await import('../../Games/games/ink-twin/rules/companion.ts');
-const {InkSquad}=await import('../../Games/games/ink-twin/rules/squad.ts');
+const {createMatch,tick,STEP,botCommand}=await import('../../../../Games/games/frontline-fps/rules/model.ts');
+const {Support}=await import('../../../../Games/games/frontline-fps/rules/companion.ts');
+const {Squad}=await import('../../../../Games/games/frontline-fps/rules/squad.ts');
+const {humanEffort}=await import('../../../../Games/games/frontline-fps/rules/scene.ts');
+const {createPuzzle,newGame,move}=await import('../../../../Games/games/ink-twin/rules/model.ts');
+const {livePlan,boardView}=await import('../../../../Games/games/ink-twin/rules/companion.ts');
+const {InkSquad}=await import('../../../../Games/games/ink-twin/rules/squad.ts');
 hook.deregister();
 function start(id,prev){
   const d=prev?.team.data;

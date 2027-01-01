@@ -10,5 +10,5 @@ try{
     [IO.File]::WriteAllText("$path/kit.json",$data,[Text.UTF8Encoding]::new($false))
     $code=(Get-FileHash $exe).Hash.ToLowerInvariant()
     $kit=(Get-FileHash "$path/kit.json").Hash.ToLowerInvariant()
-    Set-Content -LiteralPath src/kit-pins.txt -Value "local.calendar $code $kit" -Encoding ascii
+    Set-Content -LiteralPath target/pins/kit-pins.txt -Value "local.calendar $code $kit" -Encoding ascii
 }finally{Pop-Location}

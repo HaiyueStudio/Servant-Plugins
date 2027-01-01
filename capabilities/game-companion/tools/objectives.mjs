@@ -1,8 +1,8 @@
-import {Companion} from '../../Games/games/shared/companion/Adapter.ts';
-import {Pilot} from '../../Games/games/tank-battle/rules/companion.ts';
+import {Companion} from '../../../../Games/games/shared/companion/Adapter.ts';
+import {Pilot} from '../../../../Games/games/tank-battle/rules/companion.ts';
 import {Companion as Previous} from './fixtures/v023/Adapter.ts';
 import {Pilot as OldPilot} from './fixtures/v023/companion.ts';
-import {createGame,stepGame,canMove} from '../../Games/games/tank-battle/rules/rules.ts';
+import {createGame,stepGame,canMove} from '../../../../Games/games/tank-battle/rules/rules.ts';
 import {writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const final=process.argv.includes('--holdout');

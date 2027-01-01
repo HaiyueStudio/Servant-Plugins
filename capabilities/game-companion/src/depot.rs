@@ -145,7 +145,11 @@ impl Package {
         }
         if pinned {
             ensure!(
-                format!("{code:x}") == include_str!("service-pins.txt").lines().next().unwrap(),
+                format!("{code:x}")
+                    == include_str!(concat!(env!("OUT_DIR"), "/service-pins.txt"))
+                        .lines()
+                        .next()
+                        .unwrap(),
                 "原版插件摘要不匹配"
             );
         }

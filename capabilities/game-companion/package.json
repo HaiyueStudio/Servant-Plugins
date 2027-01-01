@@ -1,0 +1,15 @@
+{
+  "name": "@servant/game-companion",
+  "version": "0.41.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "kind": "capability",
+    "id": "play"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "npm run validate && pwsh -NoProfile -File tools/build.ps1 && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "npm run validate && cargo test --release --locked --bin servant-play"
+  }
+}

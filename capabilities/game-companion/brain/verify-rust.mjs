@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { games } from './search.mjs';
 import { randomFor } from './program.mjs';
 import { rustMove, rustTrial } from './rust.mjs';
-import { port as merge } from '../../Games/games/2048/rules/port.mjs';
-import { port as crate } from '../../Games/games/sokoban-3d/rules/port.mjs';
+import { port as merge } from '../../../../Games/games/2048/rules/port.mjs';
+import { port as crate } from '../../../../Games/games/sokoban-3d/rules/port.mjs';
 
 const code='R'+'0'.repeat(64), prior='R'+'1'.repeat(64);
 let reply, received;

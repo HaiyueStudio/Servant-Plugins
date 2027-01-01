@@ -4,9 +4,9 @@ import {readFileSync as read, writeFileSync as write,copyFileSync as copy} from 
 const pages = [['think','sleep','pat'],['play','eat'],['controller'],['celebrate','praise'],['typing'],['run','lift','carry','toss','clap','ready','sad','tap'],['blast'],['ponder']];
 const alias={celebrate:'win',ready:'clap',tap:'lift',blast:'sad',ponder:'think'};
 for (const role of ['whale','maple']){
-  const dir='avatars/haiyue.'+role+'/';
+  const dir='../avatars/'+role+'/content/';
   const src=JSON.parse(read('assets/'+(role==='maple'?'maple':'pet')+'.json'));
-  const manifest={avatar_format:1,id:'haiyue.'+role,version:'1.0.0',name:src.display_name,
+  const manifest={avatar_format:1,id:'haiyue.'+role,version:JSON.parse(read(dir+'../package.json','utf8')).version,name:src.display_name,
     author:'Haiyue',license:'personal-preview',profile:'hya1-v3-sprite-512',
     anchors:{feet:[role==='maple'?.5625:.5,.93],head:[role==='maple'?.56:.5,.225]},
     pages:{base:{image:src.atlas,binding:role}},clips:{}};

@@ -1,7 +1,7 @@
 import {entries,collect,ts} from './analyze-games.mjs';
 import './race-compiler.js';
 import './race-lab.js';
-import * as rules from '../../Games/games/neon-circuit/rules/RaceRules.ts';
+import * as rules from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';
 import {search} from './discover-driving.mjs';

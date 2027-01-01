@@ -22,5 +22,5 @@ try {
      Compress-Archive -LiteralPath $dir -DestinationPath "$dest/$($m.id)-$($m.version)-win64.zip" -Force
    }
  }
- [IO.File]::WriteAllText((Join-Path (Get-Location).Path 'src/service-pins.txt'),($pins -join "`n")+"`n",[Text.UTF8Encoding]::new($false))
+ [IO.File]::WriteAllText((Join-Path (Get-Location).Path 'target/pins/service-pins.txt'),($pins -join "`n")+"`n",[Text.UTF8Encoding]::new($false))
 }finally{Pop-Location}

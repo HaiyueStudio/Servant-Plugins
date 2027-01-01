@@ -1,9 +1,9 @@
 // Original 96px pixel character, drawn at each pose. No resampled source artwork.
-// node --conditions=import tools/swordsman.mjs ../Engine
+// node --conditions=import tools/swordsman.mjs ../../Engine
 import {grid,png} from './sprite-grid.mjs';
 import {clip} from './clip.mjs';
-import {mkdirSync,writeFileSync} from 'node:fs';
-const root='avatars/haiyue.swordsman';mkdirSync(root,{recursive:true});
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+const root='../avatars/swordsman/content';mkdirSync(root,{recursive:true});
 const ink=0x171831,deep=0x29294a,navy=0x394571,blue=0x576a98,steel=0x8ba4c4,silver=0xcbdff0,white=0xfff9e4,
  skin=0xffd39e,skin2=0xd68972,skin3=0x994c50,red=0xcc304c,scarlet=0xff584b,wine=0x842344,maroon=0x471d3c,
  gold=0xf4af47,light=0xffeb8c,ochre=0xa55732,teal=0x2396a8,ice=0x66f1eb;
@@ -138,7 +138,7 @@ function knight(kind,k){
  if(sad){line(41,40+h,42,45+h,ice,1);line(57,40+h,56,44+h,ice,1)}
  return pixels;
 }
-const manifest={avatar_format:1,id:'haiyue.swordsman',version:'1.0.0',name:'凛 · 像素剑士',author:'Haiyue',license:'personal-preview',profile:'hya1-v3-sprite-512',anchors:{head:[.5,.265],feet:[.5,.92]},pages:{},clips:{}};
+const manifest={avatar_format:1,id:'haiyue.swordsman',version:JSON.parse(readFileSync(root+'/../package.json','utf8')).version,name:'凛 · 像素剑士',author:'Haiyue',license:'personal-preview',profile:'hya1-v3-sprite-512',anchors:{head:[.5,.265],feet:[.5,.92]},pages:{},clips:{}};
 for(const key of ['idle','wave','think','pat','typing','controller','celebrate','praise','sleep','eat','play','run','sad','carry']){
  const image=key+'.png',binding='frost';
  // idle and wave share one page. Alternate the glove and cape during the wave.
@@ -156,5 +156,6 @@ for(const key of ['idle','wave','think','pat','typing','controller','celebrate',
 }
 for(const [name,key] of Object.entries({lift:'carry',tap:'wave',toss:'wave',clap:'praise',ready:'idle',blast:'sad',ponder:'think'}))manifest.clips[name]=manifest.clips[key];
 writeFileSync(root+'/avatar.json',JSON.stringify(manifest,null,2)+'\n');
+mkdirSync('evidence',{recursive:true});
 const views=['idle','wave','pat','controller','typing','celebrate'].map(k=>knight(k,3));
 png('evidence/swordsman.png',6*192,192,(x,y)=>views[Math.floor(x/192)][Math.floor(y/2)*96+Math.floor(x%192/2)]??0xe4eef7);

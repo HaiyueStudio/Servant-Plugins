@@ -13,7 +13,7 @@ try {
     if($name -eq "ink"){Copy-Item -LiteralPath assets/ink/THIRD_PARTY_NOTICES.txt -Destination $path -Force}
     $code=(Get-FileHash "$path/game-runtime.exe").Hash.ToLowerInvariant()
     $kit=(Get-FileHash "$path/kit.json").Hash.ToLowerInvariant()
-    $others=@(Get-Content src/kit-pins.txt | Where-Object {$_ -and !($_.StartsWith("$id "))})
-    Set-Content -LiteralPath src/kit-pins.txt -Value ($others+"$id $code $kit") -Encoding ascii
+    $others=@(Get-Content target/pins/kit-pins.txt | Where-Object {$_ -and !($_.StartsWith("$id "))})
+    Set-Content -LiteralPath target/pins/kit-pins.txt -Value ($others+"$id $code $kit") -Encoding ascii
   }
 } finally {Pop-Location}

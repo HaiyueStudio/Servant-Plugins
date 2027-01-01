@@ -4,6 +4,8 @@
 
 ## 构建和安装
 
+以下命令在本工作区目录执行。通过仓库根目录构建 ZIP 时使用 `npm run build:play`。外部 Games 研发脚本预期该仓库与 Servant-Plugins 同级。运行时也可用 `HAIYUE_GAMES_ROOT` 指定 Games 仓库根目录，源码指纹不一致会停止该候选的生成。
+
 ```powershell
 ./tools/build.ps1 -Check
 ./tools/register.ps1 Install
@@ -37,7 +39,7 @@
 ## 独立验收
 
 ```powershell
-./tools/check-extension.ps1 -HostExe ../Servant/dist/HaiyuePet.exe
+./tools/check-extension.ps1 -HostExe ../../../Servant/dist/HaiyuePet.exe
 ```
 
 脚本在临时用户目录注册扩展，用真实宿主拉取目录、启动 Pong 并检查连续 12 次手柄动作状态，随后测试停用、启用、异常摘要拦截和卸载。测试不使用日常用户档案。需要交互式 Windows 桌面。

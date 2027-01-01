@@ -3,7 +3,7 @@ import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import './race-lab.js';
 import './course-lab.js';
-import * as rules from '../../Games/games/neon-circuit/rules/RaceRules.ts';
+import * as rules from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
 const a=JSON.parse(readFileSync(new URL('../assets/race/expected.json',import.meta.url)));
 let api;
 runInNewContext(a.js,{installRace:x=>{api=x}},{timeout:1000,codeGeneration:{strings:false,wasm:false}});

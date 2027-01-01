@@ -6,7 +6,7 @@ import {createRequire} from 'node:module';
 import './source-compiler.js';
 import './skill-compiler.js';
 export const project=fileURLToPath(new URL('..',import.meta.url));
-export const games=resolve(project,'../Games/games');
+export const games=resolve(project,'../../../Games/games');
 export const ts=createRequire(resolve(games,'../package.json'))('typescript');
 const read=(path,limit)=>{
   const s=lstatSync(path);if(s.isSymbolicLink()||!s.isFile()||s.size>limit)throw Error('invalid source file');
@@ -38,7 +38,7 @@ export function collect(e){
   const main=resolve(games,e.entry);load(main);
   return {entry:relative(root,main).split(sep).join('/'),files};
 }
-if(resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const id=process.argv[2],out=process.argv[3];let ok=0;
   for(const e of entries.filter(e=>!id||e.id===id)){
     try{

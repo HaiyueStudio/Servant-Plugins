@@ -3,14 +3,14 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
-import * as rules from '../../Games/games/rubiks-cube/rules/model.ts';
-import * as range from '../../Games/games/ak47-range/rules/rules.ts';
+import * as rules from '../../../../Games/games/rubiks-cube/rules/model.ts';
+import * as range from '../../../../Games/games/ak47-range/rules/rules.ts';
 import {ts} from './analyze-games.mjs';
 import './world-graph.js';
 import './arena-lab.js';
 import './cube-lab.js';
 const read=f=>readFileSync(new URL(f,import.meta.url),'utf8');
-const session=read('../../Games/games/rubiks-cube/game/session.ts');
+const session=read('../../../../Games/games/rubiks-cube/game/session.ts');
 const exports={};
 runInNewContext(ts.transpileModule(session,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText,
   {exports,require:id=>{assert.equal(id,'../rules/model');return rules}},{timeout:1000});

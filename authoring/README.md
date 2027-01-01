@@ -1,13 +1,15 @@
-# Servant Avatars
+# 形象素材制作
 
-小鲸、小枫和凛的可安装形象包及动画原图。完整发布包位于 avatars 下，assets 保存原图与制作素材。
+`assets/` 保存原图和原始动作。小鲸、小枫和凛的可安装资源分别保存在上级目录的 `avatars/<角色>/content/`。普通打包在仓库根目录运行 `npm run build:avatars`。
 
-使用 PowerShell 7.4+ 执行以下命令，校验三个形象包并将安装源放到宿主旁边。
+本目录中的命令用于维护原始素材和衔接宿主测试。使用 PowerShell 7.4+，在 authoring 目录执行。若需要生成或核对原始 HYA，须在同级工程 Engine 安装可解析的 @haiyue/animation-spec 依赖。
 
 ```powershell
-./tools/package-avatars.ps1 -Destination ../Servant/dist/avatars
+node --conditions=import tools/daily.mjs ../../Engine --check
+./tools/package-avatars.ps1
+$env:SERVANT_AVATAR_SOURCE=(Get-Location).Path
 ```
 
-脚本也会在 dist/avatar-packs 生成独立压缩包。若目标包含内容不同的同名文件，脚本会中止。请使用干净的目标目录。安装和切换由宿主右键菜单完成，不会自动改动现有用户档案。
+`package-avatars.ps1` 把三个形象的 content 目录复制到此处的 `avatars/haiyue.*` 测试目录，供宿主的原图和绑定测试使用。若已有同名文件且数据不一致会中止。也可指定干净的绝对路径作为 -Destination，安装源不包含 npm 元数据。
 
-要进行原图或绑定验收，将环境变量 SERVANT_AVATAR_SOURCE 设为本项目的绝对路径，再按宿主 README 的可选测试说明运行。
+`tools/swordsman.mjs` 用于重新生成凛，`tools/export-avatars.mjs` 在图集准备完成后重新绑定小鲸和小枫。它们会覆盖 content 内对应的制作结果，请先确认工作区状态，完成后从仓库根目录执行 `npm run validate` 并实际查看动作。

@@ -2,8 +2,8 @@
 import {chromium} from '../../CharacterStudio/node_modules/playwright-core/index.mjs';
 import {existsSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve,sep} from 'node:path';
-import {createPuzzle,dailySeed,newGame} from '../../Games/games/ink-twin/rules/model.ts';
-import {boardView,livePlan} from '../../Games/games/ink-twin/rules/companion.ts';
+import {createPuzzle,dailySeed,newGame} from '../../../../Games/games/ink-twin/rules/model.ts';
+import {boardView,livePlan} from '../../../../Games/games/ink-twin/rules/companion.ts';
 import assert from 'node:assert/strict';
 const executablePath=[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(p=>p&&existsSync(p));
 const browser=await chromium.launch({headless:true,executablePath});
@@ -19,11 +19,11 @@ try {
   page.on('pageerror',e=>console.error(e.message));
   await page.exposeFunction('capture',raw=>reports.push(JSON.parse(raw)));
   await page.addInitScript(()=>{window.ipc={postMessage:raw=>window.capture(raw)};});
-  const dir=resolve('../Games/games/ink-twin');
+  const dir=resolve('../../../Games/games/ink-twin');
   await page.route('**/*',route=>{
     const url=new URL(route.request().url());
     if(url.origin==='http://localhost' && url.pathname==='/site/game-host.js')
-      return route.fulfill({path:resolve('../Games/site/game-host.js')});
+      return route.fulfill({path:resolve('../../../Games/site/game-host.js')});
     const path=resolve(dir,url.pathname.slice(1));
     if(url.origin!=='http://localhost'||!path.startsWith(dir+sep)||!existsSync(path))return route.abort();
     return route.fulfill({path});
