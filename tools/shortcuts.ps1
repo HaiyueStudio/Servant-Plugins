@@ -5,7 +5,7 @@ $path=(Resolve-Path -LiteralPath $Preview).Path
 $launcher=Join-Path $path 'Start.ps1'
 if(!(Test-Path -LiteralPath $launcher)){throw 'Preview entry missing'}
 $shell=New-Object -ComObject WScript.Shell
-foreach($app in 'Pet','Window','Office'){
+foreach($app in 'Pet','Window','Office','Projects'){
     $link=$shell.CreateShortcut((Join-Path $path "$app.lnk"))
     $link.TargetPath=(Get-Command pwsh.exe -CommandType Application|Select-Object -First 1).Source
     $link.Arguments='-NoProfile -WindowStyle Hidden -File "'+$launcher+'" -App '+$app

@@ -24,7 +24,7 @@ if ($pkg.servant.kind -eq 'avatar') {
         Add-PluginFile $f.FullName $f.Name
     }
 } elseif ($id -eq 'tools') {
-    foreach ($f in 'dist/servant-tools.exe','dist/ServantOffice.exe','dist/ServantWindow.exe','tools/register.ps1','package.json'){
+    foreach ($f in 'dist/servant-tools.exe','dist/ServantOffice.exe','dist/ServantWindow.exe','dist/ServantProjects.exe','tools/register.ps1','package.json'){
         Add-PluginFile $f $f
     }
 } elseif ($id -eq 'play') {

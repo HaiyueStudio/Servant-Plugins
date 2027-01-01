@@ -24,9 +24,14 @@ try {
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
     foreach($slug in 'whale-maker','dafeiyu'){& "$work/play/tools/adapters.ps1" Install $slug}
     $result=& "$work/HaiyuePet.exe" --extension-test tools '帮助' 2>&1|Out-String
-    if($LASTEXITCODE -or $result -notmatch '表格'){throw "Extension unavailable $result"}
+    if($LASTEXITCODE -or $result -notmatch '表格' -or $result -notmatch '配对项目'){throw "Extension unavailable $result"}
     Copy-Item -LiteralPath tools/run-preview.ps1 -Destination "$work/Start.ps1"
     & ./tools/shortcuts.ps1 -Preview $work
+    foreach($app in 'Window','Office','Projects'){
+        if(!(Test-Path -LiteralPath "$work/$app.lnk" -PathType Leaf) -or !(Test-Path -LiteralPath "$work/tools/dist/Servant$app.exe" -PathType Leaf)){
+            throw "Missing preview application $app"
+        }
+    }
     "Preview $work/Start.ps1"
     if($Launch){& "$work/Start.ps1"}
 }finally{

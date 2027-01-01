@@ -1,0 +1,183 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+
+internal static partial class App {
+    // Administrative operations are never reachable through the desktop tool RPC.
+    static string Perform(string op,string arg,string scope){
+        throw new InvalidOperationException("请打开项目授权中心确认。");
+    }
+    internal sealed class Pairing {
+        public long id{get;set;}
+        public string code{get;set;}
+        public string scope{get;set;}
+        public string name{get;set;}
+        public string mode{get;set;}
+        public long expires{get;set;}
+        public bool bound{get;set;}
+        public bool paired{get;set;}
+        public long contacted{get;set;}
+        public int inbox{get;set;}
+        public int outbox{get;set;}
+        public string Identity {get{return scope+"  /  "+name;}}
+    }
+    sealed class Data {
+        public Pairing[] pending{get;set;}
+        public Pairing[] grants{get;set;}
+        public object config{get;set;}
+    }
+    sealed class Answer {
+        public bool ok{get;set;}
+        public string message{get;set;}
+        public Data data{get;set;}
+    }
+    static Data Admin(object request){
+        var exe=Path.Combine(Path.GetDirectoryName(typeof(App).Assembly.Location),"servant-tools.exe");
+        var info=new ProcessStartInfo(exe,"--project-manage"){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
+            RedirectStandardOutput=true,StandardOutputEncoding=Utf8,RedirectStandardError=true};
+        var serializer=new JavaScriptSerializer{MaxJsonLength=1048576,RecursionLimit=20};
+        using(var p=Process.Start(info)){
+            try{
+                var output=p.StandardOutput.ReadToEndAsync();
+                var errors=p.StandardError.ReadToEndAsync();
+                byte[] data=Utf8.GetBytes(serializer.Serialize(request));
+                p.StandardInput.BaseStream.Write(data,0,data.Length);
+                p.StandardInput.Close();
+                if(!p.WaitForExit(4500)||!Task.WaitAll(new Task[]{output,errors},1500))
+                    throw new TimeoutException("授权服务没有响应。");
+                if(p.ExitCode!=0)throw new InvalidOperationException("授权服务不可用，请检查本机工具安装。");
+                var answer=serializer.Deserialize<Answer>(output.Result);
+                if(!answer.ok)throw new InvalidOperationException(answer.message);
+                return answer.data;
+            }finally{if(!p.HasExited)p.Kill();}
+        }
+    }
+    static string When(long epoch){
+        return epoch==0?"尚未连接":new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(epoch)
+            .ToLocalTime().ToString("MM-dd HH:mm:ss");
+    }
+    static string Mode(string mode){
+        return mode=="in"?"桌宠只收":mode=="out"?"桌宠只发":"双向收发";
+    }
+    static ListView ProjectList(Form form,int y,int height,string name,string[] labels,int[] widths){
+        var list=Place(form,new ListView{View=View.Details,MultiSelect=false,FullRowSelect=true,
+            HideSelection=false,HeaderStyle=ColumnHeaderStyle.Nonclickable,BorderStyle=BorderStyle.FixedSingle,
+            AccessibleName=name},24,y,904,height,"");
+        for(int i=0;i<labels.Length;i++)list.Columns.Add(labels[i],widths[i]);
+        return list;
+    }
+    static Pairing Selection(ListView list){
+        return list.SelectedItems.Count==1?list.SelectedItems[0].Tag as Pairing:null;
+    }
+    static Form Desktop(){
+        return ProjectForm((form,message)=>MessageBox.Show(form,message,"请核对授权范围",MessageBoxButtons.OKCancel,
+            MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK);
+    }
+    internal static Form ProjectForm(Func<Form,string,bool> confirm){
+        var f=Panel("项目授权中心",676);
+        f.ClientSize=new Size(952,676);f.MinimizeBox=true;
+        var refresh=ButtonAt(f,"刷新",817,14,111);
+        Place(f,new Label(),24,62,900,30,"先在桌宠输入 /tools 配对项目 代号，然后刷新。只批准与气泡中核对码、角色范围和项目代号一致的请求。");
+        var pending=ProjectList(f,94,103,"待确认请求",new[]{"待确认 · 核对码","角色 / 本地项目","项目代号","失效时间"},new[]{172,322,207,175});
+        var mode=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="收发方向"},24,215,240,31,"");
+        mode.Items.AddRange(new[]{"桌宠只收 · 对端投递","桌宠只发 · 对端取件","双向收发"});mode.SelectedIndex=0;
+        var ttl=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="授权时间"},275,215,159,31,"");
+        ttl.Items.AddRange(new[]{"15 分钟","1 小时","8 小时","24 小时"});ttl.SelectedIndex=0;
+        var allow=ButtonAt(f,"核对并批准",641,209,150);
+        var dismiss=ButtonAt(f,"拒绝",803,209,125);
+        var restrict=Place(f,new CheckBox{AccessibleName="启用目录限制"},24,258,172,31,"限定单个工作目录");
+        var root=Place(f,new TextBox{AccessibleName="项目目录",MaxLength=500},199,260,405,31,"");
+        Place(f,new Label(),618,260,310,32,"可选，需对端支持 MCP roots/list");
+        var grants=ProjectList(f,303,136,"生效中的授权",
+            new[]{"已授权 · 角色范围","项目代号","桌宠方向","待收 / 待送","最近连接","有效至"},new[]{177,135,110,107,171,173});
+        var connect=ButtonAt(f,"查看连接配置",24,455,176);
+        var revoke=ButtonAt(f,"撤销并清空",213,455,156);
+        var status=Place(f,new Label(),385,459,543,42,"载入本机配对记录…");
+        var output=Place(f,new TextBox{Multiline=true,ReadOnly=true,BackColor=Color.White,
+            AccessibleName="本机 MCP 配置",ScrollBars=ScrollBars.Vertical},24,509,904,86,"");
+        Place(f,new Label(),24,608,907,64,"仅限本机 stdio MCP。选中授权后查看配置，手动放入受信任客户端的对应项目。配置仅供当前 Windows 用户使用，请勿分享。项目代号是本地信箱名，不能证明 ChatGPT 项目身份。不会自动读取聊天记录或监听窗口。");
+        bool busy=false;
+        Action ready=()=>{
+            refresh.Enabled=!busy;
+            pending.Enabled=grants.Enabled=mode.Enabled=ttl.Enabled=!busy;
+            restrict.Enabled=!busy;root.Enabled=restrict.Checked&&!busy;
+            allow.Enabled=dismiss.Enabled=!busy&&Selection(pending)!=null;
+            var row=Selection(grants);
+            revoke.Enabled=!busy&&row!=null;
+            connect.Enabled=!busy&&row!=null&&row.paired;
+        };
+        restrict.CheckedChanged+=(o,e)=>ready();
+        pending.SelectedIndexChanged+=(o,e)=>ready();
+        grants.SelectedIndexChanged+=(o,e)=>{output.Clear();ready();};
+        f.FormClosing+=(o,e)=>{if(busy)e.Cancel=true;};
+        Action<Data> render=data=>{
+            pending.Items.Clear();grants.Items.Clear();output.Clear();
+            foreach(var row in data.pending){
+                pending.Items.Add(new ListViewItem(new[]{row.code,row.scope,row.name,When(row.expires)}){Tag=row});
+            }
+            foreach(var row in data.grants){
+                grants.Items.Add(new ListViewItem(new[]{row.scope,row.name,Mode(row.mode)+(row.bound?" · 限":""),row.inbox+" / "+row.outbox,
+                    row.paired?When(row.contacted):"手动配对",When(row.expires)}){Tag=row});
+            }
+            status.Text=String.Format("待确认 {0} 项    生效中 {1} 项",data.pending.Length,data.grants.Length);
+        };
+        ready();
+        f.Shown+=(o,e)=>refresh.PerformClick();
+        foreach(var button in new[]{refresh,allow,dismiss,connect,revoke})button.Click+=async(o,e)=>{
+            if(busy)return;
+            object request=null;
+            if(button==allow||button==dismiss){
+                var row=Selection(pending);
+                if(row==null)return;
+                string direction=new[]{"in","out","both"}[mode.SelectedIndex];
+                int duration=new[]{900,3600,28800,86400}[ttl.SelectedIndex];
+                string uri=null;
+                if(button==allow&&restrict.Checked){
+                    string path=root.Text.Trim().TrimEnd('\\');
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(path,@"^[A-Za-z]:\\")||
+                        path.Substring(3).Split('\\').Any(part=>part.Length==0||part=="."||part==".."||part.EndsWith(" ")||part.EndsWith("."))||
+                        path.Contains("/")){
+                        status.Text=@"填写完整的 Windows 目录，如 D:\Studio\Demo。";return;
+                    }
+                    try{uri=new Uri(path,UriKind.Absolute).AbsoluteUri;}
+                    catch(UriFormatException){status.Text="项目目录格式无效";return;}
+                }
+                if(button==allow&&!confirm(f,"核对码    "+row.code+"\n角色范围    "+row.scope+"\n项目代号    "+row.name+
+                    "\n权限    "+mode.Text+"\n有效期    "+ttl.Text+
+                    (uri==null?"\n未限制客户端目录":"\n只限目录    "+root.Text.Trim()+"\n依赖客户端如实报告唯一的目录。")+
+                    "\n\n批准后，本机持有该连接配置的程序可在授权范围内收发。请只在一个受信任的项目里使用。"))return;
+                request=new{op=button==allow?"approve":"dismiss",row.code,row.scope,row.name,mode=direction,seconds=duration,root=uri};
+            }else if(button==connect||button==revoke){
+                var row=Selection(grants);
+                if(row==null)return;
+                if(button==revoke&&!confirm(f,"撤销 "+row.Identity+" 的授权？\n该配置将停止工作，所有未确认收发消息会一起清空。"))return;
+                request=new{op=button==connect?"config":"revoke",row.id,row.scope,row.name};
+            }
+            busy=true;ready();output.Clear();status.Text="正在核对本机记录…";
+            try{
+                Data outcome=null;
+                if(request!=null)outcome=await Task.Run(()=>Admin(request));
+                if(button==connect){
+                    output.Text=Json.Serialize(outcome.config);
+                    output.SelectAll();output.Focus();
+                    status.Text="配置已选中。按 Ctrl+C 手动复制。撤销后原配置失效。";
+                }else{
+                    render(await Task.Run(()=>Admin(new{op="list"})));
+                    if(button==allow){
+                        mode.SelectedIndex=0;ttl.SelectedIndex=0;root.Clear();restrict.Checked=false;
+                        status.Text="已批准。请在下表选择对应授权，查看连接配置。";
+                    }
+                    if(button==revoke)status.Text="已撤销并清空该信箱。";
+                }
+            }catch(Exception ex){status.Text=ex.Message;}
+            finally{busy=false;ready();}
+        };
+        return f;
+    }
+}

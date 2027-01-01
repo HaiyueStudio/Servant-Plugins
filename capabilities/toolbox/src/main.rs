@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HELP: &str = "文档 标题 | 正文（可换行）\n周报 标题 | 进展 | 计划 | 风险\n会议纪要 标题 | 决议 | 行动项 | 待确认\n表格 标题 | 品名,数量; 茶,2\n预算 标题 | 项目,数量,单价; 纸,2,12.5\n编辑副本 码（从文档与表格授权）\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、监听项目 名称、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、停止监听。";
+const HELP: &str = "文档 标题 | 正文（可换行）\n周报 标题 | 进展 | 计划 | 风险\n会议纪要 标题 | 决议 | 行动项 | 待确认\n表格 标题 | 品名,数量; 茶,2\n预算 标题 | 项目,数量,单价; 纸,2,12.5\n编辑副本 码（从文档与表格授权）\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、配对项目 代号、项目授权、监听项目 名称、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、发送状态 名称 | 序号、停止监听。";
 fn action(text: &str) -> Result<(&'static str, &'static str, &str)> {
     let (op, args) = text
         .trim_start()
@@ -122,8 +122,10 @@ fn handle(p: &Value, state: &mut Session) -> Result<Value> {
         return Ok(json!({"notice":HELP}));
     }
     ensure!(p["op"] == "command", "只响应明确命令");
-    if let Some("监听项目" | "停止监听" | "当前范围" | "发送项目" | "确认项目" | "项目消息") =
-        text.split_whitespace().next()
+    if let Some(
+        "发送状态" | "配对项目" | "项目授权" | "监听项目" | "停止监听" | "当前范围" | "发送项目"
+        | "确认项目" | "项目消息",
+    ) = text.split_whitespace().next()
     {
         return state.watch.command(scope, text);
     }
@@ -137,7 +139,12 @@ fn handle(p: &Value, state: &mut Session) -> Result<Value> {
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
-        Some("--project-mcp") => return project::mcp(),
+        Some("--project-mcp") if args.len() == 1 => return project::mcp(None),
+        Some("--project-profile") if args.len() == 2 => return project::mcp(Some(&args[1])),
+        Some("--project-manage") if args.len() == 1 => return project::approval::manage(),
+        Some("--project-mcp" | "--project-profile" | "--project-manage") => {
+            bail!("项目命令参数无效")
+        }
         Some("--grant-project" | "--revoke-project") => return project::admin(&args),
         _ => {}
     }
@@ -151,6 +158,10 @@ fn main() -> Result<()> {
         fs::write(
             dir.join("ServantWindow.exe"),
             include_bytes!(concat!(env!("OUT_DIR"), "/ServantWindow.exe")),
+        )?;
+        fs::write(
+            dir.join("ServantProjects.exe"),
+            include_bytes!(concat!(env!("OUT_DIR"), "/ServantProjects.exe")),
         )?;
         return Ok(());
     }

@@ -8,7 +8,7 @@ scope="whale/fixture"
 with tempfile.TemporaryDirectory(prefix="servant-mcp-") as tmp:
     os.environ["LOCALAPPDATA"]=tmp
     host=Path(tmp)/"HaiyuePet.exe"
-    shutil.copyfile(base.parents[2]/"Servant/dist/HaiyuePet.exe",host)
+    shutil.copyfile(base.parents[2]/"Servant/target/release/haiyue-pet.exe",host)
     subprocess.run(["pwsh","-NoProfile","-File",base/"tools/register.ps1","Install"],check=True)
     def probe(cmd,expect):
         result=subprocess.check_output([host,"--extension-test","tools",cmd],encoding="utf8")
@@ -38,12 +38,14 @@ with tempfile.TemporaryDirectory(prefix="servant-mcp-") as tmp:
             return desktop("desktop.request",dict(op="command" if text else "poll",scope=scope,text=text))
         assert "开始监听" in command("监听项目 testing")["notice"]
         call("initialize",{"protocolVersion":"2025-06-18"})
-        assert len(call("tools/list",{})["tools"])==3
+        assert len(call("tools/list",{})["tools"])==4
         tool("servant_send",dict(project="different",text="oops"),True)
         probe("发送项目 testing | alpha-08","等待对端读取")
         first=tool("servant_next",{})["message"]
         assert first["body"]=="alpha-08" and tool("servant_next",{})["message"]==first
+        probe("发送状态 testing | "+str(first["id"]),"等待对端确认取件")
         tool("servant_ack",dict(id=first["id"]))
+        probe("发送状态 testing | "+str(first["id"]),"对端已确认取件")
         assert tool("servant_next",{})["message"] is None
         incoming=tool("servant_send",dict(text="/tools 文档 never | execute"))["queued"]
         assert "never | execute" in command("")["notice"]
@@ -53,7 +55,9 @@ with tempfile.TemporaryDirectory(prefix="servant-mcp-") as tmp:
         probe("项目消息 testing","never | execute")
         assert not (Path(tmp)/"HaiyuePet/tools/output").exists()
         probe("项目消息 different","未授权")
+        assert tool("servant_status",dict(id=incoming))["status"]=="queued"
         probe("确认项目 testing | "+str(incoming),"已确认收件")
+        assert tool("servant_status",dict(id=incoming))["status"]=="confirmed"
         probe("项目消息 testing","暂无新消息")
         subprocess.run([exe,"--revoke-project",scope,"testing"],check=True)
         tool("servant_next",{},True)

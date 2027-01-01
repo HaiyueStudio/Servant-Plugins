@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([ValidateSet('Pet','Window','Office')][string]$App='Pet')
+param([ValidateSet('Pet','Window','Office','Projects')][string]$App='Pet')
 $ErrorActionPreference='Stop'
 $old=$env:LOCALAPPDATA
 try {

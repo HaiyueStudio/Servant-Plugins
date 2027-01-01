@@ -23,6 +23,7 @@
     "pack:plugins": "npm run build && node tools/catalog.mjs",
     "version:plugin": "node tools/version.mjs",
     "check:delivery": "node tools/check-delivery.mjs",
+    "check:projects": "python -X utf8 capabilities/toolbox/tools/projects.py && python -X utf8 capabilities/toolbox/tools/pairing.py",
     "check:office": "python -X utf8 capabilities/toolbox/tools/office.py",
     "check:games": "pwsh -NoProfile -File tools/check-games.ps1",
     "check:integrity": "pwsh -NoProfile -File tools/check-integrity.ps1",
