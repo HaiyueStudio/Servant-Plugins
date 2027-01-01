@@ -10,7 +10,12 @@ fn main() {
         let file = out.join(format!("Servant{name}.exe"));
         let extra: &[&str] = match name {
             "Projects" => &["apps\\Mailbox.cs"],
-            "Window" => &["apps\\Movie.cs", "apps\\FormFill.cs", "apps\\Region.cs"],
+            "Window" => &[
+                "apps\\Movie.cs",
+                "apps\\FormFill.cs",
+                "apps\\Region.cs",
+                "apps\\Privacy.cs",
+            ],
             "Office" => &[
                 "apps\\Tabular.cs",
                 "apps\\Sheet.cs",

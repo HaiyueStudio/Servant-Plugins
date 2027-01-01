@@ -101,3 +101,12 @@
 - 重新构建配套原生运行时，11 套件和 1 个提供方升级至 1.0.4，目录验证 37 项。npm run check:games 检查 32 个游戏包安装、验证和卸载，四个独立驱动均经真实宿主完成训练与报告查询。套件检查为目录和模板可见性，未逐一完整通关。npm test 通过 39 工作区，陪玩 70 通过、54 忽略。宿主 84 通过、21 忽略，双端 release Clippy -D warnings 和格式检查通过。
 - 宿主 0bccaae 仅扩展隔离测试。npm run check:results -- --report --screens --regression 在真实桌宠窗口先验证离线对话、两角色打字和合成项目消息，再切换到游戏报告。只训练小鲸，人工复核测试客户区图 capabilities/toolbox/target/result-{whale,maple}-report.png，小鲸有训练结果，小枫为空，草稿仍在，内容未写入聊天与笔记。默认 check:results 也通过。两仓库证据在 .git/p08-report-*.log。新预览 %LOCALAPPDATA%/Servant-Preview/preview-95cb3bbf5a/Pet.lnk，工具 0.7.0、play 0.48.0、小鲸和小枫，学习关闭，未接触日常档案或真实聊天项目，未推送发布。
 - 下一轮建议回到窗口工具。优先评估截图、录屏中可预览并锁定的隐私遮挡，保证裁剪与缩放时坐标准确、所有落盘帧都应用遮挡，变更授权或尺寸时拒绝错误操作。只用隔离的合成窗口验证 UI 和无界面两条路径，解码真实输出检查遮挡内外与提前停止。也可评估控件定位和填表故障后的明细反馈。不要采集私人桌面。
+
+## 03:04 窗口助手固定遮挡、动态表单与逐帧验收
+
+- 工具箱 0.8.0。Window.lnk 的“选区与遮挡”支持拖动裁剪、整窗范围、最多 8 个固定黑块、逐块撤销、取消保留、重置确认。按源窗口像素向外取整，预览用保守的内边界。刷新列表保留未变化目标的范围，确认修改撤销上一张尚未使用的授权。带遮挡的授权绑定布局、尺寸、DPI，旧进程不会把它当成普通截图指令。独立程序、桌宠、JSONL 工具使用相同执行路径，先涂黑，再裁剪并编码每个 PNG 或 MJPEG 帧。接口补充实际尺寸、遮挡数、帧数、帧率、是否提前结束，未附带标题、坐标和授权码。使用说明在 P08.md 和 packages/plugin-sdk/TOOLS.md。
+- 限制仍需说明。预览和捕获会在内存中读完整目标窗口。固定区域不会跟踪内容或识别秘密，滚动或重排时可能露出信息。测试包含分数比例坐标和模拟 DPI 不匹配，未做跨实体多屏 DPI 切换。录屏仍是无声 AVI，限 30 秒。
+- 填表通过 UI Automation 预检后，每写一项重新核对目标唯一性和控件身份，复核已写字段。实际模拟第二个控件出现重名，1/2 后停止且第二项未改。模拟后项触发第一项自动改写，在 2/2 后报告第一项复核失败。只返回进度和阶段，不回显填写内容，成功返回 verified 和 submitted。未自动回滚、重试或点击提交。异步修改仍可能发生在最后核对之后。
+- 默认 check.ps1 及 -Readers -LegacyWindow 均通过。独立程序实点选区、撤销、取消、刷新、早停，真实宿主兑换 GUI 产生的遮挡授权。Pillow 解码完整与提前停止的录像、PNG，检查黑块和相邻区域。该次无界面裁剪 16 帧、独立程序与宿主 10 帧（均含静帧），另有整窗 16 帧合成动态色块，遮挡内保持黑色、旁边的色块正常变化。尺寸变化时拒绝保存且无残片，过期、跨角色、操作不符、重复使用、失联和篡改回归通过。原始 tools-0.7.0.zip 按固定摘要验明后实测，限定范围和不限范围两种遮挡码均在旧版捕获前拒绝。预览图 capabilities/toolbox/target/mask-editor.png 已复核，只用测试进程合成窗口，不采集私人窗口。
+- Rust fmt、严格 Clippy 全目标、npm test 39 工作区、check:tool-api、check:projects、check:office、check:reading、check:results -- --report 均通过，目录 37 项。日志 .git/p08-mask-{complete,default,clippy,workspaces,api,projects,office,reading,results,preview}.log。新预览 %LOCALAPPDATA%/Servant-Preview/preview-84643c7def/Pet.lnk，含小鲸小枫、play 0.48.0、tools 0.8.0。未发布或外发。Servant 无变更。
+- 下一轮建议着重解决项目监听与其他扩展的共存。目前宿主 Servant/src/extensions.rs 的 Hub 只持有一个扩展客户端，切到 /play 等扩展会终止 tools 的项目监听。可考虑独立、用户显式选择的后台收件通道，严格限定当前角色和项目，不自动续订。后台只能收已授权信箱通知，不能偷偷执行其他工具或夺取前台动画。保留默认切换即停止的语义，支持明确停止、撤销、过期、角色和项目切换清理。可扩展 --results-test、tools/results.py，用真实游戏报告和双角色的合成 MCP 消息验证，不接真实账号、不外发。若工期不够，先做细粒度缺陷修复与覆盖测试。

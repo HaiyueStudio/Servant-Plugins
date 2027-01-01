@@ -143,7 +143,7 @@ pub const TOOLS: &[Tool] = &[
         ["截图"],
         Ticket,
         "capture",
-        "保存选定窗口或指定区域的 PNG"
+        "保存选定窗口或指定区域的 PNG，支持固定遮挡"
     ),
     tool!(
         "Window",
@@ -151,7 +151,7 @@ pub const TOOLS: &[Tool] = &[
         ["录屏"],
         Ticket,
         "capture",
-        "录制选定窗口或指定区域的 AVI"
+        "录制选定窗口或指定区域的 AVI，支持逐帧固定遮挡"
     ),
     tool!(
         "Window",

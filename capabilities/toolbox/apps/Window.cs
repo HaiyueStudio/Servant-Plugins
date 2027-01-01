@@ -41,8 +41,15 @@ internal static partial class App {
     internal sealed class Ticket {
         public long Window,Start,Until;
         public int Pid;
-        public int[] Area;
-        internal Ticket Copy(){return (Ticket)MemberwiseClone();}
+        public int[] Area,Layout,Masks;
+        internal Ticket Copy(){
+            var copy=(Ticket)MemberwiseClone();
+            copy.Area=Area==null?null:(int[])Area.Clone();
+            copy.Layout=Layout==null?null:(int[])Layout.Clone();
+            copy.Masks=Masks==null?null:(int[])Masks.Clone();
+            return copy;
+        }
+        internal void ClearRegion(){Area=Layout=Masks=null;}
         public string Name,Op,Args;
         public override string ToString(){return Name+"    ·    "+Pid;}
         public IntPtr Check(){
@@ -66,17 +73,23 @@ internal static partial class App {
     }
     internal static string Issue(Ticket target,string op,string args,string scope=""){
         target=target.Copy();
-        if(op!="record"&&op!="capture")target.Area=null;
+        if(op!="record"&&op!="capture")target.ClearRegion();
         target.Until=DateTime.UtcNow.AddMinutes(2).Ticks;
-        target.Check();
-        target.Op=op;target.Args=args.Trim();
+        var h=target.Check();
+        if(target.Masks!=null){
+            if(target.Layout==null)throw new InvalidDataException("遮挡需要重新预览窗口。");
+            VerifyLayout(target,h);
+            MasksFor(target,new Size(target.Layout[0],target.Layout[1]));
+        }
+        target.Op=ExpectedOp(target,op);target.Args=args.Trim();
         return IssueScoped(target,scope);
     }
     static string Perform(string op,string arg,string scope){
         DpiAware();
         if(!actions.Contains(op)||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
         Ticket t=RedeemOnce<Ticket>(arg,scope);
-        if(t.Op!=op)throw new InvalidOperationException("授权动作不符。");
+        if(t.Op!=ExpectedOp(t,op))throw new InvalidOperationException("授权动作不符。");
+        t.Op=op;
         if(t.Op=="record"){
             using(var stop=EventWaitHandle.OpenExisting(EventName(arg)))
                 return Run(t,scope,stop);
@@ -95,7 +108,8 @@ internal static partial class App {
         if(t.Op=="capture"){
             using(var b=Capture(t)){
                 string file=Save(scope,".png",s=>b.Save(s,ImageFormat.Png));
-                return "已保存截图 "+file;
+                OutputInfo(t,file,b.Size,1,0,false);
+                return "已保存截图"+MaskNote(t)+" "+file;
             }
         }
         if(t.Op=="record"){
@@ -107,6 +121,7 @@ internal static partial class App {
             if(!Int32.TryParse(Environment.GetEnvironmentVariable("SERVANT_RECORDER_PID"),out owner))
                 throw new InvalidOperationException("找不到录屏发起进程。");
             string file;
+            Size pixels=Size.Empty;
             using(var launcher=Process.GetProcessById(owner))
             using(var self=Process.GetCurrentProcess()){
                 if(launcher.Handle==IntPtr.Zero||launcher.StartTime>self.StartTime)
@@ -115,19 +130,25 @@ internal static partial class App {
                     if(launcher.HasExited)throw new OperationCanceledException("发起进程已退出。");
                 };
                 file=Save(scope,".avi",s=>{
-                    frames=Movie.Record(s,()=>{live();return Capture(t);},seconds,fps,stop);
+                    frames=Movie.Record(s,()=>{
+                        live();
+                        var image=Capture(t);
+                        pixels=image.Size;
+                        return image;
+                    },seconds,fps,stop);
                     live();
                 });
             }
-            return String.Format("{0}已保存 {1:0.##} 秒无声录像 · {2} 帧 · {3} fps  {4}",
-                frames==seconds*fps?"":"提前停止，",frames/(double)fps,frames,fps,file);
+            OutputInfo(t,file,pixels,frames,fps,frames!=seconds*fps);
+            return String.Format("{0}已保存 {1:0.##} 秒无声录像 · {2} 帧 · {3} fps{4}  {5}",
+                frames==seconds*fps?"":"提前停止，",frames/(double)fps,frames,fps,MaskNote(t),file);
         }
         var root=AutomationElement.FromHandle(h);
         var controls=root.FindAll(TreeScope.Descendants,new OrCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit)));
         if(controls.Count>250)throw new InvalidOperationException("控件太多，请选择更小的窗口。");
-        if(t.Op=="fill"||t.Op=="form")return ApplyFields(t,controls);
+        if(t.Op=="fill"||t.Op=="form")return ApplyFields(t,root,controls);
         var parts=t.Args.Split(new[]{'|','｜'},2);
         var names=new List<string>();
         var matches=new List<AutomationElement>();
@@ -154,6 +175,8 @@ internal static partial class App {
         if(!GetWindowRect(h,out r)||r.R<=r.L||r.B<=r.T||(long)(r.R-r.L)*(r.B-r.T)>9000000)throw new InvalidOperationException("窗口尺寸不支持");
         var size=new Size(r.R-r.L,r.B-r.T);
         var area=BoundsFor(t.Area,size);
+        var masks=MasksFor(t,size);
+        VerifyLayout(t,h);
         var b=new Bitmap(size.Width,size.Height,PixelFormat.Format24bppRgb);
         try{
             using(var g=Graphics.FromImage(b)){
@@ -166,6 +189,8 @@ internal static partial class App {
             Rect after;
             if(!GetWindowRect(h,out after)||after.R-after.L!=size.Width||after.B-after.T!=size.Height)
                 throw new InvalidDataException("捕获时窗口尺寸变化，请重试。");
+            VerifyLayout(t,h);
+            Redact(b,masks);
             if(t.Area==null)return b;
             Bitmap crop=b.Clone(area,b.PixelFormat);
             b.Dispose();return crop;
@@ -220,8 +245,14 @@ internal static partial class App {
         var windows=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,66,456,31,"");
         var refresh=ButtonAt(f,"刷新",494,61,100);
         refresh.Click+=(o,e)=>{
+            // Refresh must not silently remove coverage for an unchanged source.
+            var previous=windows.Items.Cast<Ticket>().ToList();
             windows.Items.Clear();
-            foreach(var target in choices(f.Handle))windows.Items.Add(target);
+            foreach(var target in choices(f.Handle)){
+                var old=previous.FirstOrDefault(p=>p.Window==target.Window&&p.Start==target.Start&&
+                    p.Pid==target.Pid&&p.Name==target.Name);
+                windows.Items.Add(old??target);
+            }
         };
         f.Shown+=(o,e)=>refresh.PerformClick();
         var ops=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,121,140,30,"");
@@ -253,8 +284,8 @@ internal static partial class App {
             status.Text=Revoke(lastCode)?"本次授权已撤销。":"授权已使用、已失效或正在执行。";
             lastCode=null;result.Clear();revoke.Enabled=false;
         };
-        var crop=ButtonAt(f,"选择区域",24,211,122);
-        var reset=ButtonAt(f,"整个窗口",155,211,122);
+        var crop=ButtonAt(f,"选区与遮挡",24,211,122);
+        var reset=ButtonAt(f,"重置范围",155,211,122);
         var selection=Place(f,new Label(),291,218,305,42,"");
         var clock=new Stopwatch();
         var timer=new System.Windows.Forms.Timer{Interval=200};
@@ -269,12 +300,22 @@ internal static partial class App {
             crop.Enabled=enabled&&!running;
             reset.Enabled=enabled&&!running&&chosen.Area!=null;
             selection.Text=!enabled?"":chosen.Area==null?"捕获范围    整个窗口":
-                String.Format("选区    {0} × {1} 像素",chosen.Area[4],chosen.Area[5]);
+                String.Format("{0} × {1} 像素{2}",chosen.Area[4],chosen.Area[5],MaskNote(chosen));
         };
         windows.SelectedIndexChanged+=(o,e)=>syncArea();
         ops.SelectedIndexChanged+=(o,e)=>syncArea();
         syncArea();
-        reset.Click+=(o,e)=>{((Ticket)windows.SelectedItem).Area=null;syncArea();};
+        Action discardPrevious=()=>{
+            if(lastCode==null)return;
+            if(Revoke(lastCode))status.Text+=" 已撤销上一次未使用的授权。";
+            lastCode=null;result.Clear();revoke.Enabled=false;
+        };
+        reset.Click+=(o,e)=>{
+            var chosen=(Ticket)windows.SelectedItem;
+            if(chosen.Masks!=null&&MessageBox.Show(f,"清除所有遮挡和裁剪，恢复整个窗口？","重置范围",
+                MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
+            chosen.ClearRegion();syncArea();status.Text="已恢复整个窗口。";discardPrevious();
+        };
         crop.Click+=async(o,e)=>{
             var chosen=windows.SelectedItem as Ticket;
             if(chosen==null||running)return;
@@ -282,8 +323,13 @@ internal static partial class App {
             foreach(var c in new Control[]{windows,ops,run,authorize,revoke,refresh})c.Enabled=false;
             status.Text="正在获取所选窗口的预览…";
             try{
-                using(var image=await GetPreview(chosen)){
-                    if(!close)status.Text=PickRegion(f,image,chosen)?"已选择区域。":"已保留原有范围。";
+                var editing=chosen.Copy();
+                using(var image=await GetPreview(editing)){
+                    if(!close&&PickRegion(f,image,editing)){
+                        chosen.Area=editing.Area;chosen.Layout=editing.Layout;chosen.Masks=editing.Masks;
+                        status.Text="已更新范围"+MaskNote(chosen)+"。";
+                        discardPrevious();
+                    }else status.Text="已保留原有范围。";
                 }
             }catch(Exception ex){status.Text=ex.Message;}
             finally{

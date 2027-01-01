@@ -63,8 +63,13 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | office.revise | ticket | 已授权的修改副本，原件保留 |
 | office.review | ticket | 已预览的 Word 段落摘录、Excel 筛选摘要或仅统计结果 |
 | office.extract | ticket | 生成新 XLSX，包含全部匹配行或分组结果 |
-| window.capture、window.record | ticket | 截图 PNG 或无声 AVI |
-| window.inspect、window.invoke、window.fill、window.form | ticket | message 返回控件信息或执行摘要，data 为空 |
+| window.capture、window.record | ticket | 截图 PNG 或无声 AVI，返回文件信息、像素尺寸、遮挡数和帧信息 |
+| window.inspect、window.invoke | ticket | message 返回控件信息或执行摘要，data 为空 |
+| window.fill、window.form | ticket | data.verified 为核对完成的输入框数量，data.submitted 为 false |
+
+从工具箱 0.8.0 起，截图和录屏的 data 还包含 width、height、mask_count、frames、fps 和 stopped_early。截图的 frames 为 1、fps 为 0，录像的 frames 是实际写入帧数。遮挡为用户在窗口助手中确认的固定黑块，每帧在编码前应用。客户端只传一次性 ticket，不能改变区域、遮挡、时长或帧率。结果不包含原窗口标题、授权码和黑块坐标。旧版助手会拒绝带遮挡的授权。
+
+填表时每次写入后会重新核对所有目标控件和已写入的值。动态表单更改较早的值或生成重名控件时，错误消息会提示失败的字段序号、阶段和已尝试的项数。请交由用户检查，避免自动重试。工具不会点提交，目标应用自身可能自动保存。兼容旧版工具箱的客户端需要允许 data 为空或缺少新增字段。
 
 文件结果使用 data.path、data.format 和 data.bytes。文本和待办表输入上限为 16000 个 UTF-8 字节，Office 新建操作最多 48000 字节，标题与分隔符计入上限。空白输入、超长标题和无效表格仍受工具本身的语义校验。窗口、文件检索、筛选导出与编辑操作要求 32 位十六进制授权码，参数在签发时已经确定。作用域由宿主提供，最多 512 个 UTF-8 字节。此接口没有项目管理、监听、消息发送或任意程序启动能力。
 

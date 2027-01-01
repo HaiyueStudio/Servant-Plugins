@@ -97,6 +97,11 @@ def window(root):
         result = finish(api, start(api, 'window.capture', ticket=code('wrong')))
         assert '范围不匹配' in result['error']['message'], result
         assert not (root / 'HaiyuePet/tools/output' / key(OTHER)).exists()
+    with connect(root, ['window.form']) as api:
+        summary=invoke(api, 'window.form', ticket=code('scopedForm'))
+        assert summary=={'verified':2,'submitted':False},summary
+        assert code('first')=='小鲸' and code('second')=='杭州' and code('clicked')=='小鲸小枫'
+        print('PASS scoped form summary without text or button activation')
     with connect(root, ['window.capture', 'window.record', 'window.inspect']) as api:
         assert api('call', tool='window.capture', input={'ticket': 'invalid'})['error']['code'] == 'invalid_input'
         assert api('call', tool='window.invoke', input={'ticket': code('bound')})['error']['code'] == 'forbidden'

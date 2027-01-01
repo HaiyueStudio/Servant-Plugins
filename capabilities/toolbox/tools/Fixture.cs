@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
-internal class Fixture {
+internal partial class Fixture {
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr h,int cmd);
     // Drive the actual form, replacing its window source with the fixture only.
     static async void ExerciseDesktop(Form fixture,string work){
@@ -26,6 +26,7 @@ internal class Fixture {
                 string ticket=result.Text.Split(' ')[2];
                 button("撤销授权").PerformClick();
                 if(result.Text!=""||App.Revoke(ticket))throw new Exception("Revoke failed");
+                await ExerciseMask(gui,result,work);
                 mode.SelectedItem="录屏";
                 button("直接执行").PerformClick();
                 await Task.Delay(1400);
@@ -34,8 +35,10 @@ internal class Fixture {
                 for(int i=0;i<50&&!button("直接执行").Enabled;i++)await Task.Delay(70);
                 if(!result.Text.Contains("提前停止")||!result.Text.Contains(".avi"))
                     throw new Exception("Early finish failed "+result.Text);
+                if(!result.Text.Contains("2 处固定遮挡"))throw new Exception("Lost recording masks");
+                File.WriteAllText(Path.Combine(work,"ui-avi.txt"),result.Text.Substring(result.Text.IndexOf(work,StringComparison.OrdinalIgnoreCase)));
                 gui.Close();
-                File.WriteAllText(report,"PASS desktop authorize, revoke, background record and stop");
+                File.WriteAllText(report,"PASS desktop authorize, revoke, mask, undo, cancel, refresh, capture, background record and stop");
             }
         }catch(Exception ex){File.WriteAllText(report,ex.ToString());}
     }
@@ -50,10 +53,15 @@ internal class Fixture {
         var left=new TextBox{AccessibleName="重名",Left=40,Top=16,Width=100};
         var right=new TextBox{AccessibleName="重名",Left=160,Top=16,Width=100};
         var lockedField=new TextBox{AccessibleName="只读",Left=280,Top=16,Width=100,ReadOnly=true};
+        var covered=new Panel{Left=250,Top=119,Width=30,Height=34,BackColor=Color.Magenta};
+        var visible=new Panel{Left=290,Top=119,Width=30,Height=34,BackColor=Color.Magenta};
+        f.Controls.AddRange(new Control[]{covered,visible});
         var clock=new Timer{Interval=100};
         clock.Tick+=(o,e)=>{
             label.Text=(Int32.Parse(label.Text)+1).ToString();
+            covered.BackColor=visible.BackColor=Int32.Parse(label.Text)%4<2?Color.Magenta:Color.Lime;
             if(File.Exists(Path.Combine(args[0],"resize")))f.Width=524;
+            else f.Width=File.Exists(Path.Combine(args[0],"privacy-resize"))?530:488;
             string run=Path.Combine(args[0],"desktop");
             if(File.Exists(run)){
                 File.Delete(run);ExerciseDesktop(f,args[0]);
@@ -68,8 +76,14 @@ internal class Fixture {
         };
         button.Click+=(o,e)=>File.WriteAllText(Path.Combine(args[0],"clicked.txt"),entry.Text);
         f.Controls.AddRange(new Control[]{entry,city,button,label,secret,left,right,lockedField});
-        entry.TextChanged+=(o,e)=>File.WriteAllText(Path.Combine(args[0],"first.txt"),entry.Text);
-        city.TextChanged+=(o,e)=>File.WriteAllText(Path.Combine(args[0],"second.txt"),city.Text);
+        entry.TextChanged+=(o,e)=>{
+            right.AccessibleName=entry.Text=="触发重名"?"测试城市":"重名";
+            File.WriteAllText(Path.Combine(args[0],"first.txt"),entry.Text);
+        };
+        city.TextChanged+=(o,e)=>{
+            if(city.Text=="触发联动")entry.Text="自动改写";
+            File.WriteAllText(Path.Combine(args[0],"second.txt"),city.Text);
+        };
         f.Shown+=(o,e)=>{
             try{
             ShowWindow(f.Handle,4);
@@ -90,6 +104,7 @@ internal class Fixture {
                 if(scaled!=new Rectangle(40,30,200,120))throw new Exception("Reverse scaled selection");
                 target.Area=App.CropSpec(image.Size,new Rectangle(10,10,212,154));
             }
+            MaskTickets(target,args[0]);
             foreach(string entryName in new[]{"bound","wrong","aborted","disconnect","boundedVideo"}){
                 bool video=entryName=="boundedVideo"||entryName=="disconnect";
                 string code=App.Issue(target,video?"record":entryName=="aborted"?"inspect":"capture",
@@ -109,6 +124,10 @@ internal class Fixture {
                   "测试名称 | 禁止写入；不存在的控件 | 禁止写入";
                 File.WriteAllText(Path.Combine(args[0],mode+".txt"),App.Issue(f.Handle,"form",val));
             }
+            File.WriteAllText(Path.Combine(args[0],"newDuplicate.txt"),App.Issue(f.Handle,"form","测试名称 | 触发重名；测试城市 | 禁止写入"));
+            File.WriteAllText(Path.Combine(args[0],"restoreName.txt"),App.Issue(f.Handle,"fill","测试名称 | 小鲸"));
+            File.WriteAllText(Path.Combine(args[0],"rewrite.txt"),App.Issue(f.Handle,"form","测试名称 | 小枫；测试城市 | 触发联动"));
+            File.WriteAllText(Path.Combine(args[0],"scopedForm.txt"),App.Issue(target,"form","测试名称 | 小鲸；测试城市 | 杭州","whale/studio"));
             string revoked=App.Issue(f.Handle,"capture","");
             if(!App.Revoke(revoked)||App.Revoke(revoked))throw new Exception("Cannot invalidate consent");
             File.WriteAllText(Path.Combine(args[0],"revoked.txt"),revoked);

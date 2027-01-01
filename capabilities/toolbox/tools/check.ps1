@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([string]$HostExe="$PSScriptRoot/../../../../Servant/target/release/haiyue-pet.exe",[switch]$Readers)
+param([string]$HostExe="$PSScriptRoot/../../../../Servant/target/release/haiyue-pet.exe",[switch]$Readers,[switch]$LegacyWindow)
 $ErrorActionPreference='Stop'
 $local=$env:LOCALAPPDATA
 $work=Join-Path $env:TEMP ('servant-tools-'+[guid]::NewGuid().ToString('N'))
@@ -24,7 +24,7 @@ try{
     Test-Tool '表格 数据 | a,b; a' '未执行'
     Test-Tool '执行 whoami' '未注册'
     $lib="$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
-    & "$lib\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /main:Fixture "/out:$work\fixture.exe" "/lib:$lib\WPF" /r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll apps\Common.cs apps\Window.cs apps\Movie.cs apps\FormFill.cs apps\Region.cs tools\Fixture.cs
+    & "$lib\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /main:Fixture "/out:$work\fixture.exe" "/lib:$lib\WPF" /r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll apps\Common.cs apps\Window.cs apps\Movie.cs apps\FormFill.cs apps\Region.cs apps\Privacy.cs tools\Fixture.cs tools\MaskFixture.cs
     if($LASTEXITCODE){throw 'Could not compile fixture'}
     $fx=Start-Process "$work/fixture.exe" -WindowStyle Hidden -ArgumentList ('"'+$work+'"') -PassThru
     for($i=0;$i -lt 80 -and !(Test-Path "$work/mismatch.txt");$i++){Start-Sleep -Milliseconds 100}
@@ -44,6 +44,12 @@ try{
     if((Read-Ticket first) -cne '小鲸小枫'){throw 'Unsafe partial fill'}
     Test-Tool "填表 $(Read-Ticket form)" '已填写并核对 2 项'
     if((Read-Ticket first) -cne '小鲸' -or (Read-Ticket second) -cne '杭州' -or (Read-Ticket clicked) -cne '小鲸小枫'){throw 'Incorrect multi-field change'}
+    Test-Tool "填表 $(Read-Ticket newDuplicate)" '第 2 项复核控件身份与唯一性失败.*1/2'
+    if((Read-Ticket second) -cne '杭州'){throw 'Ambiguous second field was modified'}
+    Test-Tool "填写 $(Read-Ticket restoreName)" '已填写并核对 1 项'
+    Test-Tool "填表 $(Read-Ticket rewrite)" '第 1 项复核写入结果失败.*2/2'
+    if((Read-Ticket first) -cne '自动改写' -or (Read-Ticket clicked) -cne '小鲸小枫'){throw 'Missed field rewrite or extra submit'}
+    'PASS late duplicate and dependent field rewrite detected without submitting'
     if((Read-Ticket worker) -notmatch '确认写入' -or (Read-Ticket worker) -match '测试口令'){throw "Unsafe control list or worker failure $(Read-Ticket worker)"}
     Test-Tool "截图 $(Read-Ticket revoked)" '已用过'
     Test-Tool "截图 $(Read-Ticket capture)" '已保存截图'
@@ -57,13 +63,22 @@ try{
     }
     & python -X utf8 tools/tool_api.py --window $work
     if($LASTEXITCODE){throw 'Scoped window API regression'}
+    Read-Ticket privacy-ready
+    $privacyArgs=@()
+    if($Readers){$privacyArgs+='--pixels'}
+    if($LegacyWindow){$privacyArgs+='--legacy'}
+    & python -B -X utf8 tools/privacy.py $work @privacyArgs
+    if($LASTEXITCODE){throw 'Headless privacy regression'}
     & python -X utf8 tools/recording.py $work
     if($LASTEXITCODE){throw 'Recorder regression'}
     [IO.File]::WriteAllText("$work/desktop","yes")
-    for($i=0;$i -lt 80 -and !(Test-Path "$work/desktop.txt");$i++){Start-Sleep -Milliseconds 100}
+    for($i=0;$i -lt 170 -and !(Test-Path "$work/desktop.txt");$i++){Start-Sleep -Milliseconds 100}
     $report=Read-Ticket desktop
     if($report -notmatch '^PASS desktop'){throw "GUI exercise failed $report"}
     $report
+    Test-Tool "截图 $(Read-Ticket masked-ui)" '含 2 处固定遮挡'
+    & python -B -X utf8 tools/privacy.py $work --desktop @privacyArgs
+    if($LASTEXITCODE){throw 'Desktop privacy regression'}
     [IO.File]::WriteAllText("$work/delay","yes")
     for($i=0;$i -lt 40 -and !(Test-Path "$work/busy");$i++){Start-Sleep -Milliseconds 40}
     Test-Tool "查看控件 $(Read-Ticket slow)" '未响应'
