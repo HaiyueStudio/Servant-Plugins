@@ -34,7 +34,10 @@ impl State {
         let catalog = if let Some(r) = &provider {
             r.catalog.clone()
         } else {
-            Catalog::parse(arcade()?.probe()?)?
+            let mut catalog = Catalog::parse(arcade()?.probe()?)?;
+            let ids = crate::adapters::installed()?;
+            catalog.games.retain(|g| ids.contains(&g.id));
+            catalog
         };
         Ok(Self {
             provider,

@@ -11,7 +11,7 @@ const text = file => readFileSync(file, 'utf8');
 const source = realpathSync('dist/HaiyuePet.exe');
 console.log('exe', createHash('sha256').update(readFileSync(source)).digest('hex'));
 const assets = new Set();
-for (const [rs, prefix] of [['src/companion.rs', '../assets/arcade/'], ['assets/arcade/squad.rs', '']]) {
+for (const [rs, prefix] of [['src/companion.rs', '../assets/arcade/']]) {
   for (const [, path] of text(rs).matchAll(/include_bytes!\(\s*"([^"]+)"/g)) {
     if (path.startsWith(prefix)) assets.add(join(dirname(rs), path));
   }

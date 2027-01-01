@@ -356,6 +356,9 @@ impl Panel {
             }
         }
         let install = sub(m, "从本机安装或升级…");
+        if let Some(dir) = crate::adapters::native("orbital.relay", "provider")? {
+            self.item(install, "轨道接力 · 已下载", Action::Inspect(dir));
+        }
         let root = std::env::current_exe()?.with_file_name("game-providers");
         if regular(&root, true).is_ok() {
             let mut folders = std::fs::read_dir(&root)?

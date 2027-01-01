@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-sokoban-3d",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.sokoban-3d",
+    "title": "暖仓推箱子",
+    "runtime": "arcade",
+    "driver": "crate-v1",
+    "entry": "sokoban-3d/index.html"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}

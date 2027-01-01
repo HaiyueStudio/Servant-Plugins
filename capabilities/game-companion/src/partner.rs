@@ -1,6 +1,9 @@
 // Companion executable. Win32 and all game WebViews belong to this thread.
 // Old offline fixture diagnostics must never become protocol frames.
 macro_rules! println { ($($arg:tt)*) => {eprintln!($($arg)*)}; }
+#[allow(dead_code)]
+mod adapters;
+mod package_files;
 mod algorithm;
 mod arcade;
 mod checkpoint;
@@ -116,9 +119,11 @@ fn field<'a>(p: &'a Value, k: &str) -> Result<&'a str> {
     p[k].as_str().context("missing field")
 }
 fn game(p: &Value) -> Result<arcade::Game> {
+    let installed=crate::adapters::installed()?;
     arcade::CATALOG
         .iter()
         .copied()
+        .filter(|g|installed.iter().any(|id|id==g.id))
         .find(|g| p["game"] == g.id)
         .context("未知游戏")
 }

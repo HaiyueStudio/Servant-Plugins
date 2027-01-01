@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-spider-solitaire",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.spider-solitaire",
+    "title": "蜘蛛纸牌",
+    "runtime": "arcade",
+    "driver": "spider-v1",
+    "entry": "spider-solitaire/index.html"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}

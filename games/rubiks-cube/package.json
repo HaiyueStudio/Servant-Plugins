@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-rubiks-cube",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.rubiks-cube",
+    "title": "魔方实验室",
+    "runtime": "kit",
+    "driver": "local.cube",
+    "entry": "kit.json"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}

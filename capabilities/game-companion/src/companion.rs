@@ -439,100 +439,27 @@ struct Frame {
     began: Instant,
     _context: WebContext,
 }
+#[cfg(test)]
 fn asset(path: &str) -> Response<Cow<'static, [u8]>> {
-    let (mime, data): (&str, &'static [u8]) = match path {
-        "/guobiao-mahjong/index.html" => (
-            "text/html; charset=utf-8",
-            include_bytes!("../assets/arcade/guobiao-mahjong/index.html"),
-        ),
-        "/guobiao-mahjong/style.css" => (
-            "text/css",
-            include_bytes!("../assets/arcade/guobiao-mahjong/style.css"),
-        ),
-        "/guobiao-mahjong/bundle.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/guobiao-mahjong/bundle.js"),
-        ),
-        "/guobiao-mahjong/ai/mahjong.worker.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/guobiao-mahjong/ai/mahjong.worker.js"),
-        ),
-        "/guobiao-mahjong/ai/coach.worker.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/guobiao-mahjong/ai/coach.worker.js"),
-        ),
-        "/guobiao-mahjong/assets/mcr.wasm" => (
-            "application/wasm",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/mcr.wasm"),
-        ),
-        "/guobiao-mahjong/assets/tiles-atlas.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/tiles-atlas.png"),
-        ),
-        "/guobiao-mahjong/assets/tiles-normal-v1.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/tiles-normal-v1.png"),
-        ),
-        "/guobiao-mahjong/assets/ui-backdrop-v1.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/ui-backdrop-v1.png"),
-        ),
-        "/guobiao-mahjong/assets/ui-drawer-v1.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/ui-drawer-v1.png"),
-        ),
-        "/guobiao-mahjong/assets/ui-ranking-v1.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/ui-ranking-v1.png"),
-        ),
-        "/guobiao-mahjong/assets/tablecloth-emerald-v1.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/tablecloth-emerald-v1.png"),
-        ),
-        "/guobiao-mahjong/assets/wind-beasts-v1.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/guobiao-mahjong/assets/wind-beasts-v1.png"),
-        ),
-        "/ink-twin/index.html" => (
-            "text/html; charset=utf-8",
-            include_bytes!("../assets/arcade/ink-twin/index.html"),
-        ),
-        "/ink-twin/style.css" => (
-            "text/css",
-            include_bytes!("../assets/arcade/ink-twin/style.css"),
-        ),
-        "/ink-twin/bundle.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/ink-twin/bundle.js"),
-        ),
-        "/ink-twin/plan.worker.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/ink-twin/plan.worker.js"),
-        ),
-        "/ink-twin/assets/brush-digits.fnt.json" => (
-            "application/json",
-            include_bytes!("../assets/arcade/ink-twin/assets/brush-digits.fnt.json"),
-        ),
-        "/ink-twin/assets/brush-digits.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/ink-twin/assets/brush-digits.png"),
-        ),
-        "/ink-twin/assets/xuan-paper.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/ink-twin/assets/xuan-paper.png"),
-        ),
-        "/pong/index.html" => (
-            "text/html; charset=utf-8",
-            include_bytes!("../assets/arcade/pong/index.html"),
-        ),
-        "/pong/style.css" => (
-            "text/css",
-            include_bytes!("../assets/arcade/pong/style.css"),
-        ),
-        "/pong/bundle.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/pong/bundle.js"),
-        ),
+    let mut files = crate::adapters::Files::new();
+    if let Some(g) = arcade::CATALOG
+        .iter()
+        .find(|g| format!("/{}", g.entry) == path)
+    {
+        let slug = g
+            .entry
+            .split_once('/')
+            .map(|(s, _)| s)
+            .unwrap_or("tank-battle");
+        files.insert(
+            path.into(),
+            std::fs::read(format!("../../games/{slug}/content/index.html")).unwrap(),
+        );
+    }
+    serve(path, &files)
+}
+fn serve(path: &str, files: &crate::adapters::Files) -> Response<Cow<'static, [u8]>> {
+    let (mime, data): (&str, &[u8]) = match path {
         "/lab.html" => (
             "text/html; charset=utf-8",
             include_bytes!("../assets/arcade/lab.html"),
@@ -551,24 +478,37 @@ fn asset(path: &str) -> Response<Cow<'static, [u8]>> {
             "text/javascript",
             include_bytes!("../assets/arcade/game-host.js"),
         ),
-        "/index.html" => (
-            "text/html; charset=utf-8",
-            include_bytes!("../assets/arcade/index.html"),
-        ),
-        "/style.css" => ("text/css", include_bytes!("../assets/arcade/style.css")),
-        "/bundle.js" => (
-            "text/javascript",
-            include_bytes!("../assets/arcade/bundle.js"),
-        ),
-        "/assets/atlas.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/assets/atlas.png"),
-        ),
-        "/assets/mobile-atlas.png" => (
-            "image/png",
-            include_bytes!("../assets/arcade/assets/mobile-atlas.png"),
-        ),
-        _ => include!("../assets/arcade/squad.rs"),
+        _ => {
+            let missing = || {
+                Response::builder()
+                    .status(404)
+                    .body(Cow::Borrowed(&[][..]))
+                    .unwrap()
+            };
+            let Some(bytes) = files.get(path) else {
+                return missing();
+            };
+            let mime = match path
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "html" => "text/html; charset=utf-8",
+                "js" => "text/javascript",
+                "css" => "text/css",
+                "glb" => "model/gltf-binary",
+                "png" => "image/png",
+                "jpg" => "image/jpeg",
+                "wav" => "audio/wav",
+                "ogg" => "audio/ogg",
+                "wasm" => "application/wasm",
+                "json" => "application/json",
+                _ => return missing(),
+            };
+            (mime, bytes)
+        }
     };
     // glTF decoders fetch object URLs for textures embedded in the local GLBs.
     let connect = if path == "/frontline-fps/index.html" {
@@ -578,7 +518,7 @@ fn asset(path: &str) -> Response<Cow<'static, [u8]>> {
     };
     Response::builder().header("Content-Type",mime)
         .header("Content-Security-Policy",format!("default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src {connect}; worker-src blob:; img-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"))
-        .body(Cow::Borrowed(data)).unwrap()
+        .header("Cache-Control","no-store").body(Cow::Owned(data.to_vec())).unwrap()
 }
 
 impl Frame {
@@ -683,6 +623,7 @@ impl Frame {
             .with_download_started_handler(|_, _| false)
             .with_permission_handler(|_| PermissionResponse::Deny);
         if let Some(game) = game {
+            let files = crate::adapters::assets(game.id, game.entry)?;
             let expected = location.to_owned();
             let https = location.replace("arcade://localhost", "https://arcade.localhost");
             let policy = url::Url::parse(location)?
@@ -792,7 +733,7 @@ impl Frame {
                     };
                     if let Some(bytes)=bytes{return Response::builder().header("Content-Type","application/wasm").body(Cow::Owned(bytes)).unwrap()}
                 }
-                asset(path)})
+                serve(path,&files)})
                 .with_navigation_handler(move |u|{if fixture{println!("game navigation {u}");}u==https||u==expected})
                 .with_initialization_script("addEventListener('DOMContentLoaded',()=>new MutationObserver(()=>{if(document.body.dataset.renderStatus==='failed')window.ipc.postMessage('failed:'+(document.body.dataset.renderError||document.getElementById('fatal')?.textContent||document.getElementById('status')?.textContent||'unknown')+JSON.stringify(window.testLog?.slice(0,3)??[]).slice(0,300))}).observe(document.body,{attributes:true,attributeFilter:['data-render-status']}))")
                 .with_ipc_handler(move|req|{

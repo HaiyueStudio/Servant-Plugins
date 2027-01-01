@@ -2,6 +2,7 @@
 param([string]$Games="$PSScriptRoot\..\..\..\..\Games",[switch]$Built)
 $ErrorActionPreference='Stop'
 $target=Join-Path $PSScriptRoot '..\assets\arcade'
+$adapters=Join-Path $PSScriptRoot '../../../games'
 Push-Location $Games
 try{
     if(!$Built){
@@ -19,10 +20,10 @@ try{
     }
     $src='games\tank-battle'
     if(!(Select-String -LiteralPath "$src\bundle.js" -Pattern 'tank-v1' -Quiet)){throw 'Expected cooperative game build'}
-    New-Item -Force -ItemType Directory "$target\assets"|Out-Null
+    New-Item -Force -ItemType Directory "$adapters/tank-battle/content/assets"|Out-Null
     if(!(Select-String -LiteralPath 'games/pong/bundle.js' -Pattern 'pong-v1' -Quiet)){throw 'Expected pong companion build'}
-    New-Item -Force -ItemType Directory "$target/pong"|Out-Null
-    Copy-Item -LiteralPath games/pong/bundle.js -Destination "$target/pong/bundle.js" -Force
+    New-Item -Force -ItemType Directory "$adapters/pong/content"|Out-Null
+    Copy-Item -LiteralPath games/pong/bundle.js -Destination "$adapters/pong/content/bundle.js" -Force
     $resources=@(
         'guobiao-mahjong/index.html'
         'guobiao-mahjong/bundle.js'
@@ -50,8 +51,8 @@ try{
         if($file.Extension -in '.wav','.png'){$resources+="2048/assets/$($file.Name)"}
     }
     foreach($file in Get-ChildItem games/sokoban-3d/assets/textures/*.jpg){$resources+="sokoban-3d/assets/textures/$($file.Name)"}
-    Copy-Item games/sokoban-3d/THIRD_PARTY_NOTICES.md "$target/Sokoban-NOTICES.md" -Force
-    Copy-Item games/sokoban-3d/assets/levels/sasquatch-iii.txt "$target/sasquatch-iii.txt" -Force
+    Copy-Item games/sokoban-3d/THIRD_PARTY_NOTICES.md "$adapters/sokoban-3d/content/Sokoban-NOTICES.md" -Force
+    Copy-Item games/sokoban-3d/assets/levels/sasquatch-iii.txt "$adapters/sokoban-3d/content/sasquatch-iii.txt" -Force
     foreach($n in 'minesweeper','icosahedron-minesweeper'){
         foreach($res in 'assets/titanium-albedo.png','assets/orbit-gui.png','assets/audio/flag.wav','assets/audio/explosion.wav','assets/audio/click.wav','assets/audio/button.wav'){$resources+="$n/$res"}
     }
@@ -68,34 +69,23 @@ try{
         $resources+='frontline-fps/assets/'+[IO.Path]::GetRelativePath($modelRoot,$f.FullName).Replace('\','/')
     }
     foreach($key in $resources){
-        $dest=Join-Path $target $key
+        $slug,$path=$key.Split('/',2)
+        $dest=Join-Path "$adapters/$slug/content" $path
         New-Item -Force -ItemType Directory (Split-Path $dest -Parent)|Out-Null
         Copy-Item -LiteralPath "games/$key" -Destination $dest -Force
     }
     foreach($check in 'guobiao-mahjong','ink-twin','frontline-fps','billiards','billiards-3d','entanglement-path','spider-solitaire','2048','sokoban-3d','sudoku','match-3','tetris','minesweeper','icosahedron-minesweeper'){
         $protocol=@{'ink-twin'='ink-v1';'guobiao-mahjong'='mcr-v1';'frontline-fps'='fps-v1';'billiards'='pool-v1';'billiards-3d'='pool3-v1';'entanglement-path'='path-v1';'spider-solitaire'='spider-v1';'2048'='merge-v1';'sokoban-3d'='crate-v1';'sudoku'='sudoku-v1';'match-3'='gems-v1';'tetris'='blocks-v1';'minesweeper'='mine-v1';'icosahedron-minesweeper'='globe-v1'}[$check]
-        if(!(Select-String -LiteralPath "$target/$check/bundle.js" -Pattern $protocol -Quiet)){throw "Missing companion in $check"}
+        if(!(Select-String -LiteralPath "$adapters/$check/content/bundle.js" -Pattern $protocol -Quiet)){throw "Missing companion in $check"}
     }
     foreach($name in @('guobiao-mahjong')+$extra){
-    $htmlPath="$target/$name/index.html"
+    $htmlPath="$adapters/$name/content/index.html"
     $html=Get-Content -Raw -Encoding utf8 -LiteralPath $htmlPath
     if($html -notmatch '(?s)<style>(.*?)</style>'){throw "Expected local $name styles"}
-    Set-Content -LiteralPath "$target/$name/style.css" -Value $Matches[1] -Encoding utf8
+    Set-Content -LiteralPath "$adapters/$name/content/style.css" -Value $Matches[1] -Encoding utf8
     Set-Content -LiteralPath $htmlPath -Value ($html.Replace($Matches[0],'<link rel="stylesheet" href="./style.css">')) -Encoding utf8
     }
-    # Generate an exact local allowlist. No filesystem reads by the running game.
-    $mime=@{'.jpg'='image/jpeg';'.ogg'='audio/ogg';'.js'='text/javascript';'.css'='text/css';'.html'='text/html; charset=utf-8';'.png'='image/png';'.wav'='audio/wav';'.glb'='model/gltf-binary'}
-    $paths=$resources+@($extra|ForEach-Object {"$_/style.css"})
-    $arms=foreach($key in $paths|Sort-Object -Unique){
-        $type=$mime[[IO.Path]::GetExtension($key)]
-        if($key -in 'sudoku/config.json','tetris/config.json','minesweeper/config.json','2048/config.json','sokoban-3d/levels.json','entanglement-path/levels.json','entanglement-path/assets/ink/digits.json'){$type='application/json'}
-        if($type -and $key.Split('/')[0] -in $extra){
-            if($key -notmatch '^[a-zA-Z0-9./_-]+$'){throw "Unexpected path $key"}
-            '    "/'+$key+'" => ("'+$type+'", include_bytes!("'+$key+'") as &''static [u8]),'
-        }
-    }
-    @('match path {')+$arms+@('    _ => return Response::builder().status(404).body(Cow::Borrowed(&[][..])).unwrap(),','}') | Set-Content -Encoding utf8 "$target/squad.rs"
-    Copy-Item -LiteralPath games/guobiao-mahjong/vendor/mahjong-algorithm/LICENSE -Destination "$target/Mahjong-LICENSE.txt" -Force
+    Copy-Item -LiteralPath games/guobiao-mahjong/vendor/mahjong-algorithm/LICENSE -Destination "$adapters/guobiao-mahjong/content/Mahjong-LICENSE.txt" -Force
     node scripts/build-companion.mjs "$target/planner.js" "$PSScriptRoot/../brain/worker.mjs"
     if($LASTEXITCODE){throw 'Cannot build Pet planner'}
     node scripts/build-companion.mjs "$target/worker.js"
@@ -103,6 +93,6 @@ try{
     Copy-Item -LiteralPath LICENSE -Destination "$target/LICENSE" -Force
     Copy-Item -LiteralPath "site/game-host.js" -Destination "$target/game-host.js" -Force
     foreach($key in 'index.html','style.css','bundle.js','assets/atlas.png','assets/mobile-atlas.png'){
-        Copy-Item -LiteralPath (Join-Path $src $key) -Destination (Join-Path $target $key) -Force
+        Copy-Item -LiteralPath (Join-Path $src $key) -Destination (Join-Path "$adapters/tank-battle/content" $key) -Force
     }
 }finally{Pop-Location}

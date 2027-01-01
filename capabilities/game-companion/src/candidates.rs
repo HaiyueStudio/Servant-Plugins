@@ -618,7 +618,7 @@ pub(super) fn forget(tx: &Connection, id: &str) -> Result<Vec<String>> {
 }
 fn load(root: &Path, id: &str) -> Result<Kit> {
     let (_, digest) = pin(id)?;
-    let dir = root.join(id);
+    let dir = crate::adapters::kit_dir(root, id)?;
     regular(&dir, true)?;
     let raw = read(&dir.join("kit.json"), 256 * 1024)?;
     ensure!(
@@ -642,6 +642,9 @@ fn inputs(root: &Path, k: &Kit) -> Result<(Value, String)> {
     } else {
         // Only recognize the exact monorepo layout. Installed archives keep the
         // previous sibling lookup and fall back to their pinned snapshot.
+        if !root.try_exists()? {
+            return Ok((source, "发行源码快照".into()));
+        }
         let here = root.canonicalize()?;
         let base = here.ancestors().nth(3);
         let workspace = match base {
@@ -686,7 +689,7 @@ fn compile(
     race: Value,
 ) -> Result<(Value, Value)> {
     let (source, origin) = inputs(root, k)?;
-    let exe = root.join(&k.id).join("game-runtime.exe");
+    let exe = crate::adapters::kit_dir(root, &k.id)?.join("game-runtime.exe");
     regular(&exe, false)?;
     let mut file = File::options().read(true).share_mode(1).open(&exe)?;
     ensure!(file.metadata()?.len() < 240 << 20);
@@ -1175,7 +1178,7 @@ impl Store {
         };
         let dir = self.base.join(format!("draft-{key}"));
         fs::create_dir(&dir)?;
-        let src = root.join(id).join("game-runtime.exe");
+        let src = crate::adapters::kit_dir(root, id)?.join("game-runtime.exe");
         regular(&src, false)?;
         ensure!(fs::metadata(&src)?.len() < 240 << 20);
         fs::copy(src, dir.join("game-runtime.exe"))?;

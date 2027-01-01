@@ -8,18 +8,24 @@
   },
   "workspaces": [
     "capabilities/*",
-    "avatars/*"
+    "avatars/*",
+    "games/*",
+    "packages/*"
   ],
   "scripts": {
     "list": "lerna list --all --long",
     "validate": "node tools/validate.mjs",
-    "build": "npm run validate && lerna run build",
+    "build": "npm run validate && node tools/build.mjs",
     "test": "npm run validate && node --test tools/*.test.mjs && lerna run test",
     "build:avatars": "lerna run build --scope=\"@servant/avatar-*\"",
     "build:play": "lerna run build --scope=@servant/game-companion",
     "check:host": "pwsh -NoProfile -File tools/check-host.ps1",
     "pack:plugins": "npm run build && node tools/catalog.mjs",
-    "version:plugin": "node tools/version.mjs"
+    "version:plugin": "node tools/version.mjs",
+    "check:delivery": "node tools/check-delivery.mjs",
+    "check:games": "pwsh -NoProfile -File tools/check-games.ps1",
+    "check:integrity": "pwsh -NoProfile -File tools/check-integrity.ps1",
+    "check:build": "pwsh -NoProfile -File tools/check-build.ps1"
   },
   "devDependencies": {
     "lerna": "10.1.3"

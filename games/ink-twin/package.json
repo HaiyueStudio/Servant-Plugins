@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-ink-twin",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.ink-twin",
+    "title": "墨白双生",
+    "runtime": "arcade",
+    "driver": "ink-v1",
+    "entry": "ink-twin/index.html"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}

@@ -1,5 +1,6 @@
 #requires -Version 7.4
-param([Parameter(Mandatory)][string]$HostExe)
+param([Parameter(Mandatory)][string]$HostExe,[Parameter(Mandatory)][string]$Catalog,
+      [Parameter(Mandatory)][string]$Sha256,[string]$Next,[string]$NextSha,[string]$Broken)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $exe=(Resolve-Path -LiteralPath $HostExe).Path
@@ -23,11 +24,48 @@ try {
     Write-Output "Isolated profile $profile"
     Assert-PlayAbsent
     & "$PSScriptRoot/register.ps1" Install
+    $manager="$PSScriptRoot/adapters.ps1"
+    $base="$profile/HaiyuePet/adapters"
+    function Check-Command($cmd,$pattern) {
+        $result=Invoke-PlayProbe $cmd
+        if ($result -notmatch $pattern) {throw "$cmd failed $result"}
+        $result
+    }
+    function Read-Active {
+        (Get-Content "$base/state.json" -Raw | ConvertFrom-Json).games.pong.active
+    }
+    function Test-Pong {
+        $played=Invoke-PlayProbe '陪我玩Pong' controller
+        if (!$played.Contains('frames=12')){throw "Animation failed $played"}
+        $played
+    }
+    & $manager Connect -Catalog $Catalog -Sha256 $Sha256
+    Check-Command '陪玩列表' '暂未安装'
+    Check-Command '安装游戏 pong' 'Install pong .* OK'
     $list=Invoke-PlayProbe '陪玩列表'
-    if (!$list.Contains('Pong') -or !$list.Contains('2048')){throw "Catalog failed $list"}
-    $played=Invoke-PlayProbe '陪我玩Pong' controller
-    if (!$played.Contains('frames=12')){throw "Animation failed $played"}
-    Write-Output $played
+    if (!$list.Contains('Pong') -or $list.Contains('2048')){throw "Catalog failed $list"}
+    Test-Pong
+    if ($Next) {
+        $first=(Read-Active)
+        $beforeHash=(Get-FileHash "$base/state.json").Hash
+        & $manager Connect -Catalog $Broken -Sha256 $NextSha
+        Check-Command '升级游戏 pong' 'SHA256 mismatch'
+        if ((Get-FileHash "$base/state.json").Hash -ne $beforeHash) {throw 'Bad download changed active release'}
+        Test-Pong
+        & $manager Connect -Catalog $Next -Sha256 $NextSha
+        Check-Command '升级游戏 pong' 'Upgrade pong .* OK'
+        $second=Read-Active
+        if ($first.sha256 -eq $second.sha256 -or [version]$first.version -ge [version]$second.version) {throw 'No upgrade'}
+        if (!(Select-String -LiteralPath "$base/releases/$($second.sha256)/style.css" -SimpleMatch 'delivery-test' -Quiet)) {throw 'Missing v2 content'}
+        Test-Pong
+        Check-Command '回退游戏 pong' 'Rollback pong .* OK'
+        if ((Read-Active).sha256 -ne $first.sha256) {throw 'Wrong rollback'}
+        Test-Pong
+    }
+    Check-Command '卸载游戏 pong' 'Uninstall pong .* OK'
+    Check-Command '陪玩列表' '暂未安装'
+    Check-Command '陪我玩Pong' '暂无可玩游戏'
+    if (@(Get-ChildItem "$base/releases").Count) {throw 'Leftover releases'}
     & "$PSScriptRoot/register.ps1" Disable
     Assert-PlayAbsent
     & "$PSScriptRoot/register.ps1" Enable

@@ -1,3 +1,4 @@
+import {descriptor, checkArcade} from '../packages/plugin-sdk/index.mjs';
 import assert from 'node:assert/strict';
 import { globSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -11,7 +12,7 @@ const gestures = new Set('ponder blast run lift carry toss clap ready sad tap'.s
 const actions = new Set([...gestures, ...'idle wave think play sleep eat pat controller celebrate praise typing'.split(' ')]);
 
 export function workspaces() {
-  const patterns = json(join(root, 'package.json')).workspaces.map(p => p + '/package.json');
+  const patterns = json(join(root, 'package.json')).workspaces.filter(p => !p.startsWith("packages/")).map(p => p + '/package.json');
   return globSync(patterns, {cwd:root}).sort().map(file => dirname(join(root, file)));
 }
 
@@ -76,10 +77,11 @@ function avatar(dir, pkg) {
 export function validate(dir) {
   const pkg = json(join(dir, 'package.json'));
   const {kind, id} = pkg.servant;
-  assert(pkg.private === true && identifier(id));
-  assert(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(pkg.version) &&
-    pkg.version.split('.').every(n => Number(n) <= 65535));
-  if (kind === 'avatar') {
+  const d = descriptor(pkg);
+  if (kind === 'game') {
+    assert.equal(id,'game.'+basename(dir));
+    if (d.runtime === 'arcade') checkArcade(dir,d.driver);
+  } else if (kind === 'avatar') {
     assert.equal(pkg.name, '@servant/avatar-' + basename(dir));
     avatar(dir, pkg);
   } else {
@@ -90,7 +92,7 @@ export function validate(dir) {
     const version = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
     assert.equal(version, pkg.version, 'Cargo version mismatch');
   }
-  return {name:pkg.name, kind, id, version:pkg.version, file:id + '-' + pkg.version + '.zip'};
+  return {...d, file:id + '-' + pkg.version + '.zip'};
 }
 
 export function all() {
@@ -103,6 +105,8 @@ export function all() {
   }
   assert(entries.length > 0);
   for (const field of ['id','name']) assert.equal(new Set(entries.map(e => e[field])).size, entries.length, 'Duplicate ' + field);
+  const drivers = entries.filter(e => e.kind === 'game').map(e=>e.driver);
+  assert.equal(new Set(drivers).size,drivers.length,'Duplicate game driver');
   return entries;
 }
 

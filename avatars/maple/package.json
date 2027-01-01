@@ -5,7 +5,10 @@
   "license": "UNLICENSED",
   "servant": {
     "kind": "avatar",
-    "id": "haiyue.maple"
+    "id": "haiyue.maple",
+    "api": 1,
+    "runtime": "hya",
+    "entry": "avatar.json"
   },
   "scripts": {
     "validate": "node ../../tools/validate.mjs .",

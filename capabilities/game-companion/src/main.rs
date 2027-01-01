@@ -2,6 +2,8 @@
 //! stay behind this process boundary. Stdout is reserved for JSON-RPC.
 #![allow(dead_code)]
 macro_rules! println { ($($arg:tt)*) => {eprintln!($($arg)*)}; }
+mod adapter_commands;
+mod adapters;
 mod bridge;
 mod budget;
 mod capability;
@@ -120,7 +122,18 @@ impl App {
             next_save: Instant::now(),
         })
     }
+    fn sync_adapters(&mut self) -> Result<()> {
+        let t = &mut self.tools;
+        if t.state.provider.is_none() && !t.managing_session() {
+            let active = adapters::installed()?;
+            if active.len() != t.list().len() || t.list().iter().any(|g| !active.contains(&g.id)) {
+                t.state = capability::State::load()?;
+            }
+        }
+        Ok(())
+    }
     fn menu(&mut self) -> Result<Option<String>> {
+        self.sync_adapters()?;
         let m = unsafe { CreatePopupMenu() };
         ensure!(!m.is_null());
         let t = &mut self.tools;
@@ -131,6 +144,9 @@ impl App {
             }
         } else if !t.providers.borrow().busy() {
             let games = sub(m, "游戏陪玩");
+            if t.list().is_empty() {
+                line(games, MF_GRAYED, 0, "输入 /play 可用游戏 查看目录")
+            }
             for (i, g) in t.list().iter().enumerate() {
                 if g.tactical {
                     let modes = sub(games, &g.name);
@@ -187,8 +203,22 @@ impl App {
         Ok(None)
     }
     fn command(&mut self, s: &str) -> Result<Option<String>> {
+        self.sync_adapters()?;
         let t = &mut self.tools;
         let db = &self.db;
+        let busy = t.managing_session() || t.providers.borrow().busy();
+        if let Some(reply) = adapter_commands::handle(s, busy)? {
+            if !busy {
+                t.state = capability::State::load()?
+            }
+            return Ok(Some(reply));
+        }
+        if t.list().is_empty() && matches!(s, "陪玩列表" | "游戏列表" | "陪玩帮助") {
+            return Ok(Some(format!(
+                "暂未安装可玩游戏。{}",
+                adapter_commands::HELP
+            )));
+        }
         let msg = match s {
             "开启战术提醒" | "关闭战术提醒" => {
                 t.quiet_tactics = s == "关闭战术提醒";

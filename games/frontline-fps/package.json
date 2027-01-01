@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-frontline-fps",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.frontline-fps",
+    "title": "前线交锋",
+    "runtime": "arcade",
+    "driver": "fps-v1",
+    "entry": "frontline-fps/index.html"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}

@@ -8,7 +8,7 @@ $sha=(Get-FileHash -LiteralPath $hostPath).Hash
 $dist=(Resolve-Path -LiteralPath "$PSScriptRoot/../dist").Path
 $catalog=Get-Content -Raw -LiteralPath "$dist/catalog.json" | ConvertFrom-Json
 if ($catalog.format -ne 1 -or $catalog.plugins.Count -lt 4) {throw 'Incomplete catalog. Run npm run pack:plugins'}
-$work=(New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('servant-p01-'+[guid]::NewGuid().ToString('N')))).FullName
+$work=(New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('servant-p03-'+[guid]::NewGuid().ToString('N')))).FullName
 $exe=Join-Path $work 'HaiyuePet.exe'
 Copy-Item -LiteralPath $hostPath -Destination $exe
 $prior=@($env:TEMP,$env:TMP,$env:LOCALAPPDATA)
@@ -21,6 +21,7 @@ try {
             $plugin.file -cne "$id-$($plugin.version).zip") {throw 'Invalid artifact name'}
         $path=Join-Path $dist $plugin.file
         if ((Get-FileHash -LiteralPath $path).Hash -ne $plugin.sha256 -or (Get-Item -LiteralPath $path).Length -ne $plugin.bytes) {throw "Bad archive $id"}
+        if ($plugin.kind -eq 'game') {continue}
         $folder=if ($plugin.kind -eq 'avatar') { "$work/avatars" } else { "$work/extensions" }
         [IO.Compression.ZipFile]::ExtractToDirectory($path,$folder)
     }
@@ -32,7 +33,7 @@ try {
         if ($LASTEXITCODE -or !($result -match '^PASS avatar')) {throw "Failed $phase $result"}
         "PASS avatar $phase"
     }
-    & "$work/extensions/play/tools/check-extension.ps1" -HostExe $exe
+    & "$work/extensions/play/tools/check-extension.ps1" -HostExe $exe -Catalog "$dist/catalog.json" -Sha256 (Get-FileHash "$dist/catalog.json").Hash
     if ((Get-FileHash -LiteralPath $exe).Hash -ne $sha -or (Get-FileHash -LiteralPath $hostPath).Hash -ne $sha) {throw 'Host modified'}
     "PASS packaged plugins. Test files and profiles in $work"
 } finally {

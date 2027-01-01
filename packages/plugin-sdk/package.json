@@ -1,0 +1,14 @@
+{
+  "name": "@servant/plugin-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.mjs",
+    "./session": "./session.mjs"
+  },
+  "scripts": {
+    "test": "node --test sdk.test.mjs",
+    "build": "node --check index.mjs"
+  }
+}

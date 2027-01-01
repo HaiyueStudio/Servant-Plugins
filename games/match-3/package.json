@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-match-3",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.match-3",
+    "title": "晶核消消乐",
+    "runtime": "arcade",
+    "driver": "gems-v1",
+    "entry": "match-3/index.html"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}

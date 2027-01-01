@@ -4,10 +4,39 @@
 
 | 工作区 | 插件 ID | 内容 |
 | --- | --- | --- |
-| [@servant/game-companion](capabilities/game-companion) | play | Windows 陪玩扩展、游戏运行时、策略研究和学习 |
+| [@servant/game-companion](capabilities/game-companion) | play | Windows 陪玩扩展、共用运行时、策略研究和学习 |
 | [@servant/avatar-whale](avatars/whale) | haiyue.whale | 小鲸 |
 | [@servant/avatar-maple](avatars/maple) | haiyue.maple | 小枫 |
 | [@servant/avatar-swordsman](avatars/swordsman) | haiyue.swordsman | 凛 |
+| [@servant/game-*](games) | game.<短名> | 16 个直接陪玩适配器、11 个原生开发套件和 1 个提供方 |
+| [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议及 game.session 测试客户端 |
+
+## 安装游戏
+
+从已审核的发行目录取出当前版本的 play ZIP，解压至持久目录。以下例子在仓库根目录执行，使用本地构建的目录和摘要。日常使用只需要安装一次陪玩扩展。游戏按需下载，聊天管理命令需要 PATH 中能找到 PowerShell 7.4+ 的 pwsh.exe。
+
+```powershell
+$catalog = (Resolve-Path ./dist/catalog.json).Path
+$release = (Get-Content $catalog -Raw | ConvertFrom-Json).plugins | Where-Object id -eq play
+$install = Join-Path $env:LOCALAPPDATA "Servant-Plugins/$($release.version)"
+Expand-Archive -LiteralPath "./dist/$($release.file)" -DestinationPath $install
+& "$install/play/tools/register.ps1" Install
+& "$install/play/tools/adapters.ps1" Connect -Catalog $catalog -Sha256 (Get-FileHash $catalog).Hash
+```
+
+```text
+/play 可用游戏
+/play 安装游戏 pong
+/play 陪玩列表
+/play 陪我玩Pong
+/play 停止陪玩
+/play 已安装游戏
+/play 升级游戏 pong
+/play 回退游戏 pong
+/play 卸载游戏 pong
+```
+
+若从 HTTPS 获取目录，将 Connect 的两个参数改为目录 URL 和通过可信渠道取得的 SHA-256。新版本上线后需要重新 Connect，再执行升级。回退和卸载可离线操作。原生套件和提供方还需在陪玩菜单中审查并批准。详见 [P02 与 P03 开发及验收说明](packages/plugin-sdk/README.md)。
 
 ## 从源码构建
 
@@ -28,10 +57,12 @@ npm run pack:plugins
 npm run build:avatars
 npm run build:play
 npx lerna run build --scope=@servant/avatar-whale
+npm run build --workspace=@servant/game-pong
+npm run build --workspace=@servant/game-rubiks-cube
 npx lerna run test --since=origin/main
 ```
 
-单包构建只更新所选 ZIP。分发整套包之前运行 `npm run pack:plugins` 刷新索引。请用完整测试覆盖公共工具修改。当前游戏适配器随陪玩包分发，按游戏拆包尚未实施。
+单包构建更新所选 ZIP 及其清单。分发整套包之前运行 `npm run pack:plugins` 刷新索引。请用完整测试覆盖公共工具修改。游戏独立发布，索引只引用各包的当前版本。
 
 ## 使用与验收
 
@@ -41,6 +72,10 @@ npx lerna run test --since=origin/main
 
 ```powershell
 npm run check:host -- -HostExe D:/HaiyueStudio/Servant/dist/HaiyuePet.exe
+npm run check:build
+npm run check:integrity
+npm run check:delivery
+npm run check:games
 ```
 
 联调脚本会核对索引、解压当前构建的四个包，复制宿主程序到临时目录，使用独立档案测试形象切换、PNG/HYA 动画、Pong 对局、停用、重新启用、异常摘要拦截和卸载。请只对自己构建或审核过的代码运行此命令。临时目录路径会在完成时打印。
@@ -51,7 +86,8 @@ npm run check:host -- -HostExe D:/HaiyueStudio/Servant/dist/HaiyuePet.exe
 
 ```powershell
 npm run version:plugin -- @servant/avatar-whale 1.0.1
-npm run version:plugin -- @servant/game-companion 0.41.1
+npm run version:plugin -- @servant/game-companion 0.42.1
+npm run version:plugin -- @servant/game-pong 1.0.1
 ```
 
 形象包的工作区元数据保存在 `avatars/<name>/package.json`，`content/` 内仅允许宿主认可的文件。原图和制作工具见 [authoring](authoring)。陪玩构建将本机二进制校验值写入 `target/pins/`，不会覆盖跟踪的发行清单。默认构建不依赖其他项目源码。使用外部游戏开发工具时，将 [Games](https://github.com/HaiyueStudio/Games) 放在与本仓库同级的位置。

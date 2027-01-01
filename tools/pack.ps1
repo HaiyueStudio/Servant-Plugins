@@ -1,4 +1,5 @@
 #requires -Version 7.4
+param([string]$OutputDir)
 # Called in a workspace after validation. No package metadata in avatar payloads.
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -6,6 +7,10 @@ $root=(Resolve-Path "$PSScriptRoot/..").Path
 $pkg=Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
 $id=$pkg.servant.id
 if ($id -cnotmatch '^[a-z0-9_-]+(\.[a-z0-9_-]+)*$' -or $pkg.version -notmatch '^\d+\.\d+\.\d+$') {throw 'Invalid package identity'}
+$play="$root/capabilities/game-companion"
+if ($env:SERVANT_PREBUILT -ne '1' -and $pkg.servant.runtime -eq 'native') {
+    & "$play/tools/build.ps1"
+}
 $files=[ordered]@{}
 function Add-PluginFile([string]$Relative,[string]$Entry) {
     if ($Entry -match '[\\:]|(^|/)\.\.?(/|$)' -or $Entry.StartsWith('/')) {throw "Invalid entry $Entry"}
@@ -19,37 +24,35 @@ if ($pkg.servant.kind -eq 'avatar') {
         Add-PluginFile $f.FullName $f.Name
     }
 } elseif ($id -eq 'play') {
-    foreach ($f in 'tools/register.ps1','tools/check-extension.ps1','Cargo.toml','dist/servant-play.exe',
+    foreach ($f in 'tools/register.ps1','tools/adapters.ps1','tools/check-extension.ps1','Cargo.toml','dist/servant-play.exe',
         'dist/capabilities/haiyue.partner/plugin.json','dist/capabilities/haiyue.partner/game-partner.exe') {
         Add-PluginFile $f $f
     }
+    Add-PluginFile 'target/pins/kit-pins.txt' 'tools/kit-pins.txt'
     $pin=(Get-Content -LiteralPath target/pins/service-pins.txt -Raw).Trim()
     if ($pin -ne (Get-FileHash dist/capabilities/haiyue.partner/game-partner.exe).Hash) {throw 'Arcade digest mismatch'}
-    foreach ($line in Get-Content -LiteralPath target/pins/kit-pins.txt) {
-        $kit,$code,$manifest=$line.Split(' ')
-        if ($kit -cnotmatch '^local\.[a-z0-9-]+$') {throw "Invalid kit $kit"}
-        $dir="dist/game-kits/$kit"
-        if ((Get-FileHash "$dir/game-runtime.exe").Hash -ne $code -or (Get-FileHash "$dir/kit.json").Hash -ne $manifest) {throw "Unverified kit $kit"}
-        $names=@('game-runtime.exe','kit.json')
-        if ($kit -ne 'local.calendar') { $names+='LICENSE.txt','ThirdPartyNoticeText.txt' }
-        if ($kit -eq 'local.ink') { $names+='THIRD_PARTY_NOTICES.txt' }
-        if ($kit -eq 'local.maze') { $names+='HYA-FONT-LICENSE.txt' }
-        foreach ($name in $names) {Add-PluginFile "$dir/$name" "$dir/$name"}
-    }
-    foreach ($provider in 'classic','plus') {
-        $exe="relay-$provider.exe"
-        $m=(& "./target/release/$exe" --describe | Out-String) | ConvertFrom-Json
-        if ($LASTEXITCODE -or $m.entry -ne $exe -or $m.id -ne 'orbital.relay' -or $m.version -notmatch '^\d+\.\d+\.\d+$') {throw 'Invalid provider'}
-        $dir="dist/game-providers/$($m.id)-$($m.version)"
-        if ((Get-FileHash "$dir/$exe").Hash -ne (Get-FileHash "target/release/$exe").Hash) {throw "Stale $exe"}
-        Add-PluginFile "$dir/$exe" "$dir/$exe"
-        Add-PluginFile "$dir/plugin.json" "$dir/plugin.json"
+} elseif ($pkg.servant.kind -eq 'game') {
+    if ($pkg.servant.runtime -eq 'arcade') {
+        $content=(Resolve-Path content).Path
+        foreach ($f in Get-ChildItem -LiteralPath $content -File -Force -Recurse | Sort-Object FullName) {
+            Add-PluginFile $f.FullName ([IO.Path]::GetRelativePath($content,$f.FullName).Replace('\','/'))
+        }
+    } elseif ($pkg.servant.runtime -in 'kit','provider') {
+        . "$PSScriptRoot/native.ps1"
+        Add-NativeGame $pkg $play
     }
 } else {throw "Unknown packager for $id"}
-$out=(New-Item -ItemType Directory -Path "$root/dist" -Force).FullName
+if (!$OutputDir) {$OutputDir="$root/dist"}
+$out=(New-Item -ItemType Directory -Path $OutputDir -Force).FullName
 $target=Join-Path $out "$id-$($pkg.version).zip"
 $tmp=Join-Path $out ([guid]::NewGuid().ToString('N')+'.tmp')
 try {
+    $inventory=[ordered]@{}
+    foreach ($key in $files.Keys) {$inventory[$key.Substring($id.Length+1)]=$files[$key]}
+    [IO.File]::WriteAllText("$tmp.json",($inventory|ConvertTo-Json -Compress))
+    & node "$root/tools/manifest.mjs" "$tmp.json" "$tmp.manifest"
+    if ($LASTEXITCODE) {throw 'Manifest generation failed'}
+    if ($pkg.servant.kind -eq 'game') {Add-PluginFile "$tmp.manifest" 'manifest.json'}
     $archive=[IO.Compression.ZipFile]::Open($tmp,'Create')
     try {
         foreach ($entry in $files.Keys) {
@@ -73,7 +76,8 @@ try {
         }
     } finally { $archive.Dispose() }
     [IO.File]::Move($tmp,$target,$true)
+    [IO.File]::Move("$tmp.manifest","$target.manifest.json",$true)
     "Packed $target ($($files.Count) verified files)"
 } finally {
-    if (Test-Path -LiteralPath $tmp -PathType Leaf) { Remove-Item -LiteralPath $tmp }
+    foreach ($path in $tmp,"$tmp.json","$tmp.manifest") {if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path }}
 }

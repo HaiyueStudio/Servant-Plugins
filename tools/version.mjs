@@ -32,7 +32,7 @@ change(join(root,'package-lock.json'), s => {
 });
 if (current.kind === 'avatar') {
   change(join(dir,'content/avatar.json'),jsonVersion);
-} else {
+} else if (current.kind === 'capability') {
   const manifest = join(dir,'Cargo.toml');
   const crate = readFileSync(manifest,'utf8').match(/^name\s*=\s*"([a-zA-Z0-9_-]+)"/m)?.[1];
   assert(crate, 'Missing crate name');

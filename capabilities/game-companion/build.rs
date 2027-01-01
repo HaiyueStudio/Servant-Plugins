@@ -11,6 +11,8 @@ fn main() {
     }
     // Request native themed buttons, edit controls and checkbox focus cues.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // Keep PE timestamps and CodeView IDs stable when the same target is relinked.
+        println!("cargo:rustc-link-arg-bins=/Brepro");
         println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
         println!(
             "cargo:rustc-link-arg-bins=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"

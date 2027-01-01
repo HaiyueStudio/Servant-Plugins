@@ -152,6 +152,9 @@ impl Tools {
             let _ = self.command(json!({"op":"revoke"}));
         }
     }
+    pub fn managing_session(&self) -> bool {
+        self.has_game() || self.latest.training || !self.queue.is_empty()
+    }
     pub fn has_game(&self) -> bool {
         self.pending || self.latest.open
     }
@@ -161,7 +164,7 @@ impl Tools {
     pub fn enabled(&self) -> Result<()> {
         ensure!(
             self.state.game.enabled && !self.list().is_empty(),
-            "游戏陪玩未启用，请右键打开「能力插件」。"
+            "暂无可玩游戏，请输入 /play 可用游戏 或 /play 安装游戏 pong。"
         );
         Ok(())
     }
@@ -713,7 +716,12 @@ impl Tools {
                     .trim_end_matches("双盘竞分")
                     .trim_end_matches("共盘对弈")
                     .trim();
-                let g = if custom || matches!(base, "" | "游戏") {
+                let g = if custom {
+                    self.list()
+                        .iter()
+                        .find(|g| g.id == "tank-v1")
+                        .context("请先安装 tank-battle")?
+                } else if matches!(base, "" | "游戏") {
                     &self.list()[0]
                 } else {
                     self.state

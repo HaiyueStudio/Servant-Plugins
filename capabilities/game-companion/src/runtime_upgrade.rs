@@ -49,7 +49,7 @@ pub(super) fn prepare(
     );
     let dir = s.base.join(format!("draft-{key}"));
     fs::create_dir(&dir)?;
-    let src = root.join(id).join("game-runtime.exe");
+    let src = crate::adapters::kit_dir(root, id)?.join("game-runtime.exe");
     regular(&src, false)?;
     ensure!(fs::metadata(&src)?.len() < 240 << 20);
     fs::copy(src, dir.join("game-runtime.exe"))?;

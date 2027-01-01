@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-icosahedron-minesweeper",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.icosahedron-minesweeper",
+    "title": "球面扫雷",
+    "runtime": "arcade",
+    "driver": "globe-v1",
+    "entry": "icosahedron-minesweeper/index.html"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs ."
+  }
+}
