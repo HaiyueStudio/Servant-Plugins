@@ -169,6 +169,17 @@ def exercise_mailbox():
 
 def main():
     install()
+    if '--tide' in sys.argv:
+        from tide_session import exercise, lifecycle
+        if '--upgrade' in sys.argv:
+            lifecycle(ps,root,base/'dist',broker,cmd)
+        else:
+            ps('play','adapters','Install','tide-rescue')
+        exercise(broker,profile,cmd,chart)
+        ps('play','adapters','Uninstall','tide-rescue')
+        for plugin in ('play','tools'):
+            ps(plugin,'register','Uninstall')
+        return
     if '--offers-only' in sys.argv:
         exercise_mailbox()
         for plugin in ('play','tools'):

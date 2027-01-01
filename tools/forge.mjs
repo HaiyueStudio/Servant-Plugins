@@ -1,3 +1,4 @@
+import {registerWorkspace} from './forge/workspace.mjs';
 import {grid,gridRust,program,synthesize} from './forge/world.mjs';
 import {analyze,course} from './forge/analyze.mjs';
 import {model,certify} from './forge/synthesis.mjs';
@@ -137,40 +138,19 @@ async function generate(id,exampleTitle,upgrade=false){
             return;
         }
         stage('register');
-        const lockfile=read('package-lock.json');
+        const lockfile=readFileSync('package-lock.json');
         const updated=JSON.parse(lockfile);
         const {name,version,license}=JSON.parse(read(join(stageDir,'package.json')));
         assert(!updated.packages[dir]&&!updated.packages['node_modules/'+name]&&!existsSync(dir));
         updated.packages[dir]={name,version,license};
         updated.packages['node_modules/'+name]={resolved:dir,link:true};
-        // A recently executed MSVC image can remain locked. Never promote a build tree.
-        const clean=mkdtempSync(resolve('target/ready-'));
-        mkdirSync(join(clean,'src'));
-        mkdirSync(join(clean,'target/out'),{recursive:true});
-        for(const file of ['Cargo.toml','Cargo.lock','package.json',...(m?['origin.json']:[]),
-             ...readdirSync(join(stageDir,'src')).map(f=>'src/'+f),
-             ...readdirSync(join(stageDir,'target/out')).map(f=>'target/out/'+f)]){
-            copyFileSync(join(stageDir,file),join(clean,file));
-        }
-        for(let i=0;;i++){
-            try{renameSync(clean,dir);break;}
-            catch(e){
-                if(!['EPERM','EBUSY','EACCES'].includes(e.code)||i===5||existsSync(dir))throw e;
-                await new Promise(r=>setTimeout(r,100*(i+1)));
-            }
-        }
-        try{
-            writeFileSync('package-lock.json',encode(updated));
+        registerWorkspace({
+            stageDir,dir,original:lockfile,replacement:Buffer.from(encode(updated)),
+            development:m && report.revisions && encode({source:report.source,revisions:report.revisions})
+        },()=>{
             run(root,process.execPath,'tools/validate.mjs');
-            if(m){
-                verify(id,m);
-                if(report.revisions)writeFileSync(dir+'/development.json',encode({source:report.source,revisions:report.revisions}));
-            }
-        }catch(e){
-            writeFileSync('package-lock.json',lockfile);
-            renameSync(dir,clean);
-            throw e;
-        }
+            if(m)verify(id,m);
+        });
         report.artifacts=readdirSync(dir+'/target/out');
         stage('ready');
     }catch(e){report.error=e.message;stage('failed');throw e;}

@@ -61,8 +61,8 @@ try {
     & "$work/tools/tools/register.ps1" Install
     & "$work/play/tools/register.ps1" Install
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
-    foreach($slug in 'whale-maker','dafeiyu'){& "$work/play/tools/adapters.ps1" Install $slug}
-    foreach ($title in '鲸屿制造','大肥鱼') {
+    foreach($slug in 'whale-maker','dafeiyu','tide-rescue'){& "$work/play/tools/adapters.ps1" Install $slug}
+    foreach ($title in '鲸屿制造','大肥鱼','潮汐救援') {
         $report=& "$work/HaiyuePet.exe" --extension-test play "学习报告 $title" 2>&1|Out-String
         if($LASTEXITCODE -or $report -notmatch 'active=false' -or !$report.Contains("$title · 学习报告") -or
             $report -notmatch '学习已关闭' -or $report -notmatch '暂无训练记录'){

@@ -23,7 +23,7 @@ use windows_sys::{
 
 const NAME: &str = "潮汐救援";
 const ID: &str = "tide-rescue";
-const RULES: &str = "点击航道或按 1–5 救援，F2 接管，空格暂停，R 重开";
+const RULES: &str = "点击或按 1–5 选航道，H 提示，F2 接管，空格暂停，R 重开";
 fn manifest() -> Value {
     json!({"manifest_version":1,"id":"adapter.tide-rescue","version":env!("CARGO_PKG_VERSION"),
     "target":"x86_64-pc-windows-msvc","entry":"driver.exe","args":["--stdio"],"protocol":{"min":1,"max":1},
@@ -38,7 +38,15 @@ fn parameters(p: &Value) -> Result<Policy> {
     ensure!(params.iter().all(|v| (0..=12).contains(v)));
     Ok(params)
 }
+#[derive(Default)]
 struct Game {
+    pace: Option<u32>,
+    rhythm: tides::Rhythm,
+    feedback: bool,
+    eligible: bool,
+    announced: bool,
+    restart: bool,
+    advice: Option<usize>,
     hwnd: HWND,
     seq: u64,
     round: u64,
@@ -57,6 +65,11 @@ struct Game {
 impl Game {
     fn next(&mut self) {
         self.round += 1;
+        self.rhythm = Default::default();
+        self.eligible = true;
+        self.announced = false;
+        self.restart = false;
+        self.advice = None;
         self.paused = false;
         self.manual = false;
         self.first = None;
@@ -70,17 +83,31 @@ impl Game {
         }
         .to_owned()
             + " · 12 回合合力救援，目标 85 分";
+        self.text += &self.style();
         self.dirty = true;
     }
+    fn style(&self) -> String {
+        match self.pace {
+            Some(rate) => format!(" · 换道节奏 {rate}%"),
+            None => " · 默认配合".into(),
+        }
+    }
+    fn seed(&self) -> u32 {
+        (self.round as u32).wrapping_mul(171)
+    }
+    fn forecast(&self) -> Option<Sea> {
+        (self.step + 1 < ROUNDS).then(|| Sea::at(self.seed(), self.step + 1))
+    }
     fn sea(&self) -> Sea {
-        Sea::at(self.round as u32 * 171, self.step)
+        Sea::at(self.seed(), self.step.min(ROUNDS - 1))
     }
     fn pick(&mut self, lane: u8) {
         if self.paused || self.step >= ROUNDS {
             return;
         }
+        self.advice = None;
         let human = self.first.unwrap_or(lane as usize);
-        let (to, points) = if self.manual {
+        let (to, points, planned) = if self.manual {
             self.dirty = true;
             if self.first.is_none() {
                 self.first = Some(human);
@@ -93,10 +120,15 @@ impl Game {
                 return;
             }
             self.first = None;
-            (dest, self.sea().resolve(self.pos, human, dest))
+            (dest, self.sea().resolve(self.pos, human, dest), false)
         } else {
-            self.sea().rescue(self.pos, human, self.policy)
+            let rate = self
+                .rhythm
+                .observe(human, self.pace.filter(|_| self.eligible));
+            self.sea()
+                .plan(self.pos, human, self.policy, self.forecast().zip(rate))
         };
+        self.rhythm.planned += u32::from(planned);
         self.pos = to;
         self.score += points;
         self.step += 1;
@@ -106,6 +138,9 @@ impl Game {
             to + 1,
             points
         );
+        if planned {
+            self.text += " · 为下轮预留位置";
+        }
         if self.step == ROUNDS {
             self.text = format!(
                 "{} · 共 {} 分，按 R 再来一次",
@@ -116,14 +151,53 @@ impl Game {
                 },
                 self.score
             );
+            if !self.eligible {
+                self.text += " · 含接管，不采样";
+            } else if let Some(rate) = self.rhythm.measured() {
+                self.text += &format!(" · 换道 {rate}% · 预判调整 {} 次", self.rhythm.planned);
+            }
         }
         self.dirty = true;
     }
     fn key(&mut self, key: usize) {
+        if self.step == ROUNDS {
+            // Preserve a just-completed round until the broker has seen it.
+            if key == 82 {
+                if self.announced {
+                    self.next();
+                } else {
+                    self.restart = true;
+                }
+            }
+            return;
+        }
         match key {
             49..=53 => self.pick((key - 49) as u8),
             97..=101 => self.pick((key - 97) as u8),
+            72 if !self.paused && !self.manual => {
+                let (lane, (boat, points, _)) = (0..5)
+                    .map(|lane| {
+                        let mut probe = self.rhythm;
+                        let rate = probe.observe(lane, self.pace.filter(|_| self.eligible));
+                        let decision =
+                            self.sea()
+                                .plan(self.pos, lane, self.policy, self.forecast().zip(rate));
+                        (lane, decision)
+                    })
+                    .max_by_key(|(lane, (_, points, _))| (*points, self.sea().value(*lane)))
+                    .unwrap();
+                self.advice = Some(lane);
+                self.text = format!(
+                    "建议直升机选 {} 号 · 救援艇 {} 号 · 本轮预计 {:+} 分，仍由你决定",
+                    lane + 1,
+                    boat + 1,
+                    points
+                );
+                self.dirty = true;
+            }
             113 => {
+                self.eligible = false;
+                self.advice = None;
                 self.manual = !self.manual;
                 self.first = None;
                 self.dirty = true;
@@ -273,12 +347,43 @@ impl Game {
                     "洋流向左  ←   逆流每格扣 1 分，救援艇限移两格"
                 },
             );
+            let forecast = self.forecast();
+            let banner = if self.step == ROUNDS {
+                "本局结束".to_owned()
+            } else if self.manual {
+                "手动接管".to_owned()
+            } else if !self.eligible {
+                "本局不采样".to_owned()
+            } else {
+                self.style().trim_start_matches(" · ").to_owned()
+            };
+            label(470, 67, 16, 0xfbd19d, &banner);
             for i in 0..5 {
                 let x = 26 + i as i32 * 120;
                 let danger = i == sea.reef;
                 let accent = if danger { 0x9690ff } else { 0xc7ed65 };
                 fill(x, 119, 111, 189, if danger { 0x48304f } else { 0x573919 });
                 label(x + 13, 133, 15, 0xffd6a3, &format!("0{}", i + 1));
+                if self.advice == Some(i) || self.first == Some(i) {
+                    label(
+                        x + 48,
+                        132,
+                        16,
+                        0xc9f775,
+                        if self.manual { "已选" } else { "建议" },
+                    );
+                }
+                if let Some(next) = forecast {
+                    let arrow = if next.east { "→" } else { "←" };
+                    let color = if next.reef == i { 0x9690ff } else { 0xfdd69c };
+                    label(
+                        x + 12,
+                        319,
+                        15,
+                        color,
+                        &format!("下轮 {:+} {arrow}", next.value(i)),
+                    );
+                }
                 label(x + 31, 168, 31, accent, &format!("{:+}", sea.value(i)));
                 for j in 0..sea.buoys[i] {
                     fill(x + 14 + j * 14, 214, 10, 5, accent)
@@ -297,8 +402,8 @@ impl Game {
             }
             label(
                 27,
-                330,
-                18,
+                355,
+                17,
                 0xfff6ed,
                 if self.paused {
                     "已暂停 · 空格继续"
@@ -306,7 +411,7 @@ impl Game {
                     &self.text
                 },
             );
-            label(27, 384, 15, 0xfbd19d, RULES);
+            label(27, 401, 15, 0xfbd19d, RULES);
             BitBlt(dc, 0, 0, 662, 485, buffer, 0, 0, SRCCOPY);
             SelectObject(buffer, old);
             DeleteObject(bitmap);
@@ -319,9 +424,11 @@ impl Game {
         let op = p["op"].as_str().context("op")?;
         match op {
             "catalog" => {
-                return Ok(
-                    json!({"games":[{"id":ID,"name":NAME,"aliases":[ID],"controls":RULES,"modes":false,"adaptive":false,"tactical":false}],"help":RULES}),
-                );
+                let mut info = json!({"games":[{"id":ID,"name":NAME,"aliases":[ID],"controls":RULES,"modes":false,"adaptive":false,"tactical":false}],"help":RULES});
+                if p["cooperation_api"] == 1 {
+                    info["cooperation_api"] = json!(1);
+                }
+                return Ok(info);
             }
             "train" => {
                 ensure!(p["api"] == 1);
@@ -345,11 +452,25 @@ impl Game {
         let session = p["session"].as_str().context("session")?;
         if op == "start" {
             ensure!(self.closed && p["game"] == ID);
+            self.feedback = p["cooperation_api"] == 1;
+            self.pace = if self.feedback && !p["pace"].is_null() {
+                Some(
+                    p["pace"]
+                        .as_u64()
+                        .filter(|n| *n <= 100)
+                        .context("invalid pace")? as u32,
+                )
+            } else {
+                None
+            };
             self.session = session.into();
             self.policy = parameters(&p["parameters"])?;
             self.open()?;
         } else {
             ensure!(self.session == session);
+            if self.restart && self.announced && op != "stop" {
+                self.next();
+            }
             match op {
                 "stop" => {
                     self.closed = true;
@@ -370,6 +491,10 @@ impl Game {
             }
         }
         self.pump();
+        Ok(self.snapshot(op))
+    }
+    fn snapshot(&mut self, op: &str) -> Value {
+        let session = &self.session;
         self.seq += 1;
         let phase = if self.closed {
             "closed"
@@ -382,29 +507,28 @@ impl Game {
         } else {
             "playing"
         };
-        Ok(
-            json!({"session":session,"seq":self.seq,"round":self.round,"open":!self.closed,
-            "phase":phase,"playing":phase=="playing","training":false,"ended":phase=="ended",
-            "done":phase=="ended","seeded":false,"notice":matches!(op,"scene"|"start").then_some(&self.text)}),
-        )
+        let ended = phase == "ended";
+        let notify = matches!(op, "scene" | "start") || (ended && !self.announced);
+        let mut snapshot = json!({"session":session,"seq":self.seq,"round":self.round,"open":!self.closed,
+            "phase":phase,"playing":phase=="playing","training":false,"ended":ended,
+            "done":ended,"seeded":false,"notice":notify.then_some(&self.text)});
+        if ended {
+            self.announced = true;
+            if self.feedback
+                && self.eligible
+                && let Some(rate) = self.rhythm.measured()
+            {
+                snapshot["cooperation"] =
+                    json!({"pace":rate,"samples":ROUNDS-1,"won":self.score>=85});
+            }
+        }
+        snapshot
     }
 }
 fn main() -> Result<()> {
     let g = Rc::new(RefCell::new(Game {
-        hwnd: null_mut(),
-        session: String::new(),
-        seq: 0,
-        round: 0,
         closed: true,
-        paused: false,
-        dirty: false,
-        pos: 2,
-        manual: false,
-        first: None,
-        step: 0,
-        score: 0,
-        policy: [0; 3],
-        text: String::new(),
+        ..Default::default()
     }));
     let ui = g.clone();
     service::serve_manifest(
@@ -413,4 +537,113 @@ fn main() -> Result<()> {
         move |p| g.borrow_mut().reply(p),
         move || ui.borrow_mut().pump(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ready() -> Game {
+        let mut g = Game {
+            feedback: true,
+            pace: Some(80),
+            policy: tides::train(2048).unwrap(),
+            ..Default::default()
+        };
+        g.next();
+        g
+    }
+    #[test]
+    fn preview_does_not_advance_and_matches_real_choice() {
+        let mut g = ready();
+        for turn in 0..ROUNDS {
+            assert_eq!(g.forecast().is_some(), turn + 1 < ROUNDS);
+            g.key(72);
+            let lane = g.advice.unwrap();
+            let summary = g.text.clone();
+            g.key(72);
+            assert_eq!(g.step, turn);
+            assert_eq!(g.text, summary);
+            let old = g.score;
+            g.pick(lane as u8);
+            assert!(summary.contains(&format!("救援艇 {} 号", g.pos + 1)));
+            assert!(summary.contains(&format!("{:+} 分", g.score - old)));
+        }
+        assert_eq!(g.snapshot("poll")["cooperation"]["samples"], 11);
+    }
+    #[test]
+    fn no_sample_for_paused_incomplete_manual_or_legacy() {
+        let mut g = ready();
+        g.key(32);
+        g.key(72);
+        g.key(51);
+        assert_eq!(g.step, 0);
+        assert!(g.advice.is_none());
+        assert!(g.snapshot("poll").get("cooperation").is_none());
+        g.key(32);
+        g.key(113);
+        g.key(49);
+        g.key(51);
+        g.key(113);
+        for _ in 1..ROUNDS {
+            g.key(49);
+        }
+        assert!(g.text.contains("含接管"));
+        assert!(g.snapshot("poll").get("cooperation").is_none());
+        g.key(82);
+        assert_eq!(g.step, 0);
+        g.feedback = false;
+        for _ in 0..ROUNDS {
+            g.key(49);
+        }
+        assert!(g.snapshot("scene").get("cooperation").is_none());
+    }
+    #[test]
+    fn early_restart_keeps_final_aggregate_and_drops_previous_lanes() {
+        let mut g = ready();
+        g.key(49);
+        g.key(82);
+        for i in 0..ROUNDS {
+            g.key(49 + usize::from(i % 2));
+        }
+        g.key(82);
+        g.key(113);
+        assert!(g.restart && g.eligible);
+        let answer = g.snapshot("poll");
+        assert_eq!(
+            answer["cooperation"],
+            json!({"samples":11,"pace":100,"won":g.score>=85})
+        );
+        assert_eq!(answer["round"], 2);
+        assert!(answer["notice"].is_string());
+        assert!(g.snapshot("poll")["notice"].is_null());
+        g.next();
+        assert!(g.eligible && !g.announced && !g.restart);
+        assert!(g.snapshot("poll").get("cooperation").is_none());
+    }
+    #[test]
+    fn older_catalog_does_not_negotiate_feedback() {
+        let mut g = ready();
+        assert!(
+            g.reply(&json!({"op":"catalog"}))
+                .unwrap()
+                .get("cooperation_api")
+                .is_none()
+        );
+        assert_eq!(
+            g.reply(&json!({"op":"catalog","cooperation_api":1}))
+                .unwrap()["cooperation_api"],
+            1
+        );
+        g.closed = true;
+        for rate in [json!(-1), json!(101), json!("5"), json!(1.2)] {
+            assert!(
+                g.reply(
+                    &json!({"op":"start","session":"qa","game":ID,"cooperation_api":1,"pace":rate})
+                )
+                .is_err()
+            );
+            assert!(g.hwnd.is_null());
+        }
+    }
 }
