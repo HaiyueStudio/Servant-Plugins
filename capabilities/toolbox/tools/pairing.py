@@ -1,5 +1,6 @@
 """Isolated end-to-end tests for visual project permissions. No live account or personal profile."""
 from pathlib import Path
+import hashlib
 import json
 import os
 import shutil
@@ -113,6 +114,171 @@ def approve(actor,name,direction):
     result=control("approve",mode=direction,seconds=900,**row)
     control("approve",deny=True,mode=direction,seconds=900,**row)
     return next(g for g in control("list")["grants"] if g["id"]==result["id"])
+
+
+def mail_ref(row):
+    return {key:row[key] for key in ("id","scope","name")}
+
+
+def verify_mail():
+    grant=approve(scope,"mail-qa","both")
+    allowed=mail_ref(grant)
+    peer=connect(profile(grant))
+    key="ac"*16
+    def send():
+        return peer.tool("servant_send",text="synthetic inbound",requestId=key)
+    first=send()
+    assert first["state"]=="waiting" and not first["replay"]
+    repeated=send()
+    assert repeated["queued"]==first["queued"] and repeated["replay"]
+    peer.tool("servant_send",True,text="changed",requestId=key)
+    peer.tool("servant_send",True,text="changed",requestId="bad")
+    peer.tool("servant_send",True,text="changed",requestId=key,scope="other")
+    detail=control("history",**allowed)
+    assert len(detail["items"])==1 and "synthetic" not in json.dumps(detail)
+    control("history",True,**{**allowed,"scope":"maple/fixture"})
+    control("preview",True,message=first["queued"],inbound=False,**allowed)
+    control("receive",True,message=first["queued"],**allowed)
+    assert peer.tool("servant_status",id=first["queued"])["state"]=="waiting"
+    mail=work/"mail-qa.exe"
+    subprocess.run([compiler,"/nologo","/codepage:65001","/platform:x64","/r:System.Windows.Forms.dll,System.Drawing.dll",
+                    "/out:"+str(mail),base/"tools/MailFixture.cs"],check=True,timeout=20)
+    extras=[Path(os.environ["SERVANT_QA_IMAGES"])/"mail.png"] if os.environ.get("SERVANT_QA_IMAGES") else []
+    subprocess.run([mail,form,str(grant["id"]),str(grant["expires"]),*extras],check=True,timeout=25)
+    assert send()["state"]=="confirmed" and send()["replay"]
+    assert peer.tool("servant_next")["message"] is None
+    entries=control("history",**allowed)["items"]
+    assert [x["state"] for x in entries]==["confirmed","withdrawn"]
+    assert "已撤回" in pet.command("项目发件箱 mail-qa")["notice"]
+    control("preview",True,message=first["queued"],inbound=True,**allowed)
+    post=dict(text="local only",requestId="da"*16,**allowed)
+    number=control("post",**post)["number"]
+    assert control("post",**post)["replay"]
+    peer.tool("servant_ack",True,id=number)
+    assert "可撤回" in pet.command(f"发送状态 mail-qa | #{number}")["notice"]
+    msg=peer.tool("servant_next")["message"]
+    assert msg=={"id":number,"body":"local only"}
+    assert "等待对端确认" in pet.command(f"发送状态 mail-qa | #{number}")["notice"]
+    assert "无法撤回" in pet.command(f"撤回项目 mail-qa | #{number}")["notice"]
+    control("withdraw",True,message=number,**allowed)
+    assert peer.tool("servant_next")["message"]==msg
+    peer.tool("servant_ack",id=number)
+    peer.tool("servant_ack",id=number)
+    assert control("post",**post)["state"]=="confirmed"
+    queued=control("post",text="next",requestId="ff"*16,**allowed)
+    probe(f"撤回项目 mail-qa | #{queued['number']}","已撤回")
+    assert peer.tool("servant_next")["message"] is None
+    assert control("post",text="next",requestId="ff"*16,**allowed)["state"]=="withdrawn"
+    assert "已撤回" in pet.command(f"发送状态 mail-qa | {queued['number']}")["notice"]
+    control("revoke",**allowed)
+    peer.tool("servant_next",True)
+    new=approve(scope,"mail-qa","both")
+    control("post",True,**post)
+    control("history",True,**allowed)
+    assert not control("history",**mail_ref(new))["items"]
+    control("revoke",**mail_ref(new))
+    print("PASS idempotency, body-free history, stale identity, no blind ack, no recall after pull, host recall")
+
+
+def verify_watches():
+    a=approve(scope,"north","in")
+    b=approve(scope,"south","both")
+    x=connect(profile(a))
+    y=connect(profile(b))
+    first=x.tool("servant_send",text="north-only")
+    second=y.tool("servant_send",text="south-only")
+    assert "开始监听" in pet.command("监听项目\tnorth，south")["notice"]
+    assert "未授权" in pet.command("监听项目 absent,south")["notice"]
+    lock=sqlite3.connect(database)
+    try:
+        lock.execute("BEGIN IMMEDIATE")
+        assert pet.command()=={}
+    finally:
+        lock.rollback()
+        lock.close()
+    # A locked mailbox cannot silently cancel subscriptions or starve a peer.
+    time.sleep(0.4)
+    assert "south-only" in pet.command()["notice"]
+    assert "north-only" in pet.command()["notice"]
+    assert pet.command()=={}
+    assert x.tool("servant_status",id=first["queued"])["state"]=="taken"
+    assert y.tool("servant_status",id=second["queued"])["state"]=="taken"
+    assert "剩余 1" in pet.command("停止监听 north")["notice"]
+    assert "已确认" in pet.command("确认项目 north | #"+str(first["queued"]))["notice"]
+    assert "已确认" in pet.command("确认项目 south | #"+str(second["queued"]))["notice"]
+    x.tool("servant_send",text="hidden")
+    y.tool("servant_send",text="visible")
+    time.sleep(2.05)
+    assert "visible" in pet.command()["notice"]
+    assert pet.command()=={}
+    pet.command("帮助","maple/fixture")
+    control("revoke",**mail_ref(b))
+    control("revoke",**mail_ref(a))
+    time.sleep(2.05)
+    assert pet.command()=={}
+    with sqlite3.connect(database) as db:
+        for table in ["messages","mail_delivery","mail_keys","receipts","withdrawn"]:
+            assert not db.execute("SELECT 1 FROM "+table).fetchone(),table
+    db.close()
+    print("PASS simultaneous scoped listeners, atomic replacement, individual stop and scope-change teardown")
+
+
+def verify_host_listener():
+    grant=approve(scope,"live-fixture","in")
+    peer=connect(profile(grant))
+    body="/tools 文档 inert-fixture | 仅作为通知，不能执行"
+    proc=subprocess.Popen([host,"--extension-test","tools","监听项目 live-fixture","--until-reaction","think"],
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        assert proc.stdout.readline().strip()==b"READY tools", "listener did not start"
+        event=peer.tool("servant_send",text=body)
+        msg_id=event["queued"]
+        out,err=proc.communicate(timeout=18)
+        msg=f"项目 live-fixture #{msg_id}\n{body}".encode()
+        expected=f"PASS tools reaction=think bytes={len(msg)} digest={hashlib.sha256(msg).hexdigest()} switched=true"
+        assert proc.returncode==0 and out.strip()==expected.encode() and not err, "native notice mismatch"
+        assert peer.tool("servant_status",id=msg_id)["state"]=="taken"
+        probe(f"确认项目 live-fixture | #{msg_id}","已确认收件")
+        assert peer.tool("servant_status",id=msg_id)["status"]=="confirmed"
+        assert not list(work.rglob("*inert-fixture*"))
+        print("PASS live native Hub poll, exact UTF-8 notice and reaction, scope switch and explicit ack")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        control("revoke",**mail_ref(grant))
+
+
+def verify_v05():
+    folder=work/"v05"
+    with ZipFile(base.parents[1]/"dist/tools-0.5.0.zip") as old:
+        old.extract("tools/dist/servant-tools.exe",folder)
+    binary=folder/"tools/dist/servant-tools.exe"
+    key=subprocess.check_output([binary,"--grant-project",scope,"v05","both"],encoding="ascii",timeout=5).strip()
+    previous=Rpc(binary,["--stdio"])
+    previous.rpc("initialize",protocol=1,instance="old",mode="live",
+                 grants=["presentation.suggest","command.explicit","actor.scope"])
+    assert "等待对端读取" in previous.command("发送项目 v05 | previous protected body")["notice"]
+    old=Rpc(binary,["--project-mcp"],{**os.environ,"SERVANT_PROJECT_KEY":key})
+    old.rpc("initialize",protocolVersion="2025-06-18")
+    peer=Rpc(broker,["--project-mcp"],{**os.environ,"SERVANT_PROJECT_KEY":key})
+    peer.rpc("initialize",protocolVersion="2025-06-18")
+    with sqlite3.connect(database) as db:
+        number,blob=db.execute("SELECT id,body FROM messages").fetchone()
+        assert isinstance(blob,bytes)
+    db.close()
+    assert "旧版" in pet.command(f"发送状态 v05 | {number}")["notice"]
+    assert "无法撤回" in pet.command(f"撤回项目 v05 | {number}")["notice"]
+    assert peer.tool("servant_next")["message"]["body"]=="previous protected body"
+    peer.tool("servant_ack",id=number)
+    assert "等待对端读取" in pet.command("发送项目 v05 | new protected body")["notice"]
+    old.tool("servant_next",True)
+    msg=peer.tool("servant_next")["message"]
+    assert msg["body"]=="new protected body"
+    peer.tool("servant_ack",id=msg["id"])
+    row,=control("list")["grants"]
+    control("revoke",**mail_ref(row))
+    print("PASS 0.5.0 encrypted queue migration and no silent fallback for new mail")
 
 
 def verify_upgrade():
@@ -270,6 +436,12 @@ if __name__=="__main__":
                     grants=["presentation.suggest","command.explicit","actor.scope"])
             if "--legacy" in sys.argv:
                 verify_upgrade()
+            if "--v05" in sys.argv:
+                verify_v05()
+            verify_mail()
+            verify_watches()
+            if "--native-listener" in sys.argv:
+                verify_host_listener()
             verify()
             pet.rpc("shutdown")
         finally:

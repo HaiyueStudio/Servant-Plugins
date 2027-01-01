@@ -64,6 +64,7 @@ class ProjectsFixture {
                     Require(grants.Items.Count==1,"Missing grant");
                     grants.Items[0].Selected=true;
                     await Until(()=>button("查看连接配置").Enabled);
+                    Require(button("项目收发").Enabled,"Mailbox button missing");
                     if(args[1]=="revoke"){
                         button("撤销并清空").PerformClick();
                         Require(confirmations==1,"No revoke confirmation");

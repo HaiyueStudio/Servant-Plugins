@@ -12,7 +12,7 @@ mod service;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::fs;
-const HELP: &str = "输入 工具目录 可查看各项作用。\n字数统计、逐行去重、提取待办、整理空格 后接文本。\n待办表 标题 | Markdown 任务列表（仅导出未完成项）\n文档 标题 | 正文（可换行）\n周报 标题 | 进展 | 计划 | 风险\n会议纪要 标题 | 决议 | 行动项 | 待确认\n表格 标题 | 品名,数量; 茶,2\n预算 标题 | 项目,数量,单价; 纸,2,12.5\n编辑副本 码（从文档与表格授权）\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、配对项目 代号、项目授权、监听项目 名称、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、发送状态 名称 | 序号、停止监听。";
+const HELP: &str = "输入 工具目录 可查看各项作用。\n字数统计、逐行去重、提取待办、整理空格 后接文本。\n待办表 标题 | Markdown 任务列表（仅导出未完成项）\n文档 标题 | 正文（可换行）\n周报 标题 | 进展 | 计划 | 风险\n会议纪要 标题 | 决议 | 行动项 | 待确认\n表格 标题 | 品名,数量; 茶,2\n预算 标题 | 项目,数量,单价; 纸,2,12.5\n编辑副本 码（从文档与表格授权）\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、配对项目 代号、项目授权、监听项目 代号1,代号2、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、发送状态 名称 | 序号、项目发件箱 代号、撤回项目 代号 | 序号、停止监听。";
 #[derive(Default)]
 struct Session {
     watch: project::Watch,
@@ -24,6 +24,7 @@ fn valid_scope(scope: &str) -> bool {
 fn handle(p: &Value, state: &mut Session) -> Result<Value> {
     let scope = p["scope"].as_str().context("scope")?;
     ensure!(valid_scope(scope));
+    state.watch.bind(scope);
     let raw = p["text"].as_str().unwrap_or("");
     let text = raw.trim();
     let op = p["op"].as_str().context("需要操作")?;
@@ -40,7 +41,7 @@ fn handle(p: &Value, state: &mut Session) -> Result<Value> {
     ensure!(p["op"] == "command", "只响应明确命令");
     if let Some(
         "发送状态" | "配对项目" | "项目授权" | "监听项目" | "停止监听" | "当前范围" | "发送项目"
-        | "确认项目" | "项目消息",
+        | "确认项目" | "项目消息" | "撤回项目" | "项目发件箱",
     ) = text.split_whitespace().next()
     {
         return state.watch.command(scope, text);

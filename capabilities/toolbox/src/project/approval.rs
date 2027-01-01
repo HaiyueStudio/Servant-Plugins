@@ -160,7 +160,7 @@ pub(super) fn digest(db: &Connection, selector: &str) -> Result<String> {
     Ok(digest)
 }
 fn handle(db: &Connection, v: &Value) -> Result<Value> {
-    let tx = db.unchecked_transaction()?;
+    let tx = mail::transaction(db)?;
     expire(&tx)?;
     let response = match v["op"].as_str() {
         Some("list") => {
@@ -177,6 +177,7 @@ fn handle(db: &Connection, v: &Value) -> Result<Value> {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             json!({"pending":pending,"grants":grant_info(&tx,None)?})
         }
+        Some("history" | "preview" | "withdraw" | "receive" | "post") => mail::manage(&tx, v)?,
         Some("approve") => create(&tx, v)?,
         Some("dismiss") => {
             ensure!(
@@ -210,8 +211,8 @@ fn handle(db: &Connection, v: &Value) -> Result<Value> {
 }
 pub(crate) fn manage() -> Result<()> {
     let mut buf = Vec::new();
-    std::io::stdin().take(8193).read_to_end(&mut buf)?;
-    ensure!(buf.len() <= 8192, "请求过大");
+    std::io::stdin().take(32769).read_to_end(&mut buf)?;
+    ensure!(buf.len() <= 32768, "请求过大");
     let v: Value = serde_json::from_slice(&buf)?;
     let response = match handle(&open()?, &v) {
         Ok(out) => json!({"ok":true,"data":out}),

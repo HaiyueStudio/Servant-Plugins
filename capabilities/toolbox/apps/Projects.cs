@@ -30,6 +30,11 @@ internal static partial class App {
         public Pairing[] pending{get;set;}
         public Pairing[] grants{get;set;}
         public object config{get;set;}
+        public Mail[] items{get;set;}
+        public string text{get;set;}
+        public long number{get;set;}
+        public bool replay{get;set;}
+        public string state{get;set;}
     }
     sealed class Answer {
         public bool ok{get;set;}
@@ -98,7 +103,8 @@ internal static partial class App {
             new[]{"已授权 · 角色范围","项目代号","桌宠方向","待收 / 待送","最近连接","有效至"},new[]{177,135,110,107,171,173});
         var connect=ButtonAt(f,"查看连接配置",24,455,176);
         var revoke=ButtonAt(f,"撤销并清空",213,455,156);
-        var status=Place(f,new Label(),385,459,543,42,"载入本机配对记录…");
+        var mail=ButtonAt(f,"项目收发",383,455,133);
+        var status=Place(f,new Label(),530,459,398,48,"载入本机配对记录…");
         var output=Place(f,new TextBox{Multiline=true,ReadOnly=true,BackColor=Color.White,
             AccessibleName="本机 MCP 配置",ScrollBars=ScrollBars.Vertical},24,509,904,86,"");
         Place(f,new Label(),24,608,907,64,"仅限本机 stdio MCP。选中授权后查看配置，手动放入受信任客户端的对应项目。配置仅供当前 Windows 用户使用，请勿分享。项目代号是本地信箱名，不能证明 ChatGPT 项目身份。不会自动读取聊天记录或监听窗口。");
@@ -109,8 +115,15 @@ internal static partial class App {
             restrict.Enabled=!busy;root.Enabled=restrict.Checked&&!busy;
             allow.Enabled=dismiss.Enabled=!busy&&Selection(pending)!=null;
             var row=Selection(grants);
-            revoke.Enabled=!busy&&row!=null;
+            revoke.Enabled=mail.Enabled=!busy&&row!=null;
             connect.Enabled=!busy&&row!=null&&row.paired;
+        };
+        mail.Click+=(o,e)=>{
+            var row=Selection(grants);
+            if(row==null||busy)return;
+            output.Clear();
+            using(var dialog=Mailbox(row,confirm))dialog.ShowDialog(f);
+            refresh.PerformClick();
         };
         restrict.CheckedChanged+=(o,e)=>ready();
         pending.SelectedIndexChanged+=(o,e)=>ready();

@@ -1,5 +1,6 @@
 //! Explicit local mailboxes. The MCP peer cannot select a project, actor, file, or desktop command.
 pub mod approval;
+mod mail;
 mod vault;
 mod workspace;
 use anyhow::{Context, Result, bail, ensure};
@@ -32,6 +33,7 @@ fn schema(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS receipts(id INTEGER PRIMARY KEY,owner INTEGER NOT NULL REFERENCES grants ON DELETE CASCADE,
         direction INTEGER NOT NULL,confirmed INTEGER NOT NULL DEFAULT(unixepoch()));
         CREATE INDEX IF NOT EXISTS recent ON receipts(owner,direction,id);")?;
+    mail::setup(db)?;
     approval::setup(db)
 }
 fn hash(s: &str) -> String {
@@ -95,81 +97,6 @@ impl Grant {
         );
         Ok(())
     }
-    fn send(&self, db: &Connection, inbound: bool, text: &str) -> Result<i64> {
-        self.check(inbound)?;
-        ensure!(
-            !text.trim().is_empty()
-                && text.len() <= 4096
-                && !text
-                    .chars()
-                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
-            "消息长度或内容不合法"
-        );
-        let protected = vault::protect(&format!("servant.message.v1/{}/{inbound}", self.id), text)?;
-        ensure!(db.execute("INSERT INTO messages(owner,direction,body) SELECT ?,?,? WHERE (SELECT count(*) FROM messages WHERE owner=?)<100",
-            params![self.id,inbound,protected,self.id])?==1,"信箱已满");
-        Ok(db.last_insert_rowid())
-    }
-    fn next(&self, db: &Connection, inbound: bool) -> Result<Option<(i64, String)>> {
-        self.check(inbound)?;
-        let row: Option<(i64, rusqlite::types::Value)> = db
-            .query_row(
-                "SELECT id,body FROM messages WHERE owner=? AND direction=? ORDER BY id LIMIT 1",
-                params![self.id, inbound],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        row.map(|(id, value)| {
-            let body = match value {
-                // Existing text remains readable until acknowledgement or expiry.
-                rusqlite::types::Value::Text(s) => s,
-                rusqlite::types::Value::Blob(bytes) => {
-                    vault::recover(&format!("servant.message.v1/{}/{inbound}", self.id), &bytes)?
-                }
-                _ => bail!("无效消息格式"),
-            };
-            Ok((id, body))
-        })
-        .transpose()
-    }
-    fn status(&self, db: &Connection, inbound: bool, id: i64) -> Result<&'static str> {
-        self.check(inbound)?;
-        let state: Option<i64> = db
-            .query_row(
-                "SELECT 0 FROM messages WHERE id=?1 AND owner=?2 AND direction=?3
-             UNION ALL SELECT 1 FROM receipts WHERE id=?1 AND owner=?2 AND direction=?3",
-                params![id, self.id, inbound],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(match state.context("未找到消息或回执已过期")? {
-            0 => "queued",
-            _ => "confirmed",
-        })
-    }
-    fn ack(&self, db: &Connection, inbound: bool, id: i64) -> Result<()> {
-        // All callers operate in a transaction. Retries are idempotent.
-        if self.status(db, inbound, id)? == "confirmed" {
-            return Ok(());
-        }
-        ensure!(
-            db.execute(
-                "DELETE FROM messages WHERE id=?1 AND owner=?2 AND direction=?3 AND id=(SELECT min(id) FROM messages WHERE owner=?2 AND direction=?3)",
-                params![id, self.id, inbound]
-            )? == 1,
-            "请按顺序确认最早一条消息"
-        );
-        db.execute(
-            "INSERT INTO receipts(id,owner,direction) VALUES(?,?,?)",
-            params![id, self.id, inbound],
-        )?;
-        db.execute(
-            "DELETE FROM receipts WHERE owner=?1 AND direction=?2 AND id NOT IN
-            (SELECT id FROM receipts WHERE owner=?1 AND direction=?2 ORDER BY id DESC LIMIT 100)",
-            params![self.id, inbound],
-        )?;
-        Ok(())
-    }
 }
 fn local(db: &Connection, scope: &str, name: &str) -> Result<Grant> {
     db.query_row(
@@ -199,7 +126,7 @@ fn remote(db: &Connection, digest: &str) -> Result<Grant> {
 }
 #[derive(Default)]
 pub struct Watch {
-    current: Option<Subscription>,
+    current: std::collections::VecDeque<Subscription>,
 }
 struct Subscription {
     scope: String,
@@ -209,11 +136,22 @@ struct Subscription {
     when: Instant,
 }
 impl Watch {
+    pub fn bind(&mut self, scope: &str) {
+        if self.current.front().is_some_and(|item| item.scope != scope) {
+            self.current.clear();
+        }
+    }
     pub fn command(&mut self, scope: &str, text: &str) -> Result<Value> {
-        let (op, tail) = text.split_once(' ').unwrap_or((text, ""));
+        self.bind(scope);
+        let (op, tail) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
         if op == "停止监听" {
-            self.current = None;
-            return Ok(json!({"notice":"已停止项目监听"}));
+            if tail.trim().is_empty() {
+                self.current.clear();
+            } else {
+                ensure!(valid(tail.trim()), "需要一个项目代号");
+                self.current.retain(|item| item.name != tail.trim());
+            }
+            return Ok(json!({"notice":format!("已停止项目监听，剩余 {} 个",self.current.len())}));
         }
         if op == "当前范围" {
             return Ok(json!({"notice":scope}));
@@ -221,11 +159,39 @@ impl Watch {
         if op == "项目授权" {
             return Ok(json!({"notice":approval::overview(&open()?,scope)?}));
         }
+        if op == "监听项目" {
+            let names: Vec<_> = tail.split([',', '，']).map(str::trim).collect();
+            ensure!(
+                (1..=6).contains(&names.len()) && names.iter().all(|s| valid(s)),
+                "请指定一到六个项目代号"
+            );
+            let db = open()?;
+            let tx = db.unchecked_transaction()?;
+            let mut next = std::collections::VecDeque::new();
+            let mut seen = std::collections::HashSet::new();
+            for &name in &names {
+                ensure!(seen.insert(name), "请勿重复指定同一项目");
+                let grant = local(&tx, scope, name)?;
+                grant.check(true)?;
+                next.push_back(Subscription {
+                    scope: scope.into(),
+                    name: name.into(),
+                    owner: grant.id,
+                    last: 0,
+                    when: Instant::now(),
+                });
+            }
+            tx.commit()?;
+            self.current = next;
+            return Ok(
+                json!({"notice":format!("开始监听 {}，仅接收显式发送的消息",names.join("、"))}),
+            );
+        }
         let (name, content) = tail.split_once('|').unwrap_or((tail, ""));
         let name = name.trim();
         ensure!(valid(name), "需要项目标识");
         let db = open()?;
-        let tx = db.unchecked_transaction()?;
+        let tx = mail::transaction(&db)?;
         if op == "配对项目" {
             ensure!(!tail.contains('|'), "配对只需要项目代号");
             let code = approval::pending(&tx, scope, name)?;
@@ -243,31 +209,22 @@ impl Watch {
             ),
             "发送状态" => {
                 let id = content.trim().trim_start_matches('#').parse()?;
-                let status = if g.status(&tx, false, id)? == "confirmed" {
-                    "对端已确认取件"
-                } else {
-                    "等待对端确认取件"
-                };
+                let status = mail::describe(g.state(&tx, false, id)?);
                 format!("项目 {name} #{id} · {status}")
+            }
+            "项目发件箱" => format!("项目 {name} · 最近发件\n{}", g.outbox(&tx)?),
+            "撤回项目" => {
+                let id = content.trim().trim_start_matches('#').parse()?;
+                g.withdraw(&tx, id)?;
+                format!("项目 {name} #{id} 已撤回")
             }
             "项目消息" => match g.next(&tx, true)? {
                 Some((id, s)) => format!("项目 {name} #{id}\n{s}"),
                 None => "暂无新消息".into(),
             },
             "确认项目" => {
-                g.ack(&tx, true, content.trim().parse()?)?;
+                g.ack(&tx, true, content.trim().trim_start_matches('#').parse()?)?;
                 "已确认收件".into()
-            }
-            "监听项目" => {
-                g.check(true)?;
-                self.current = Some(Subscription {
-                    scope: scope.into(),
-                    name: name.into(),
-                    owner: g.id,
-                    last: 0,
-                    when: Instant::now(),
-                });
-                format!("开始监听 {name}，仅接收显式发送的消息")
             }
             _ => bail!("不支持该项目操作"),
         };
@@ -275,46 +232,70 @@ impl Watch {
         Ok(json!({"notice":msg}))
     }
     pub fn poll(&mut self, scope: &str) -> Result<Value> {
-        if let Some(Subscription {
-            scope: bound,
-            name,
-            owner,
-            last,
-            when,
-        }) = &mut self.current
-        {
-            if bound != scope {
-                self.current = None;
-                return Ok(json!({}));
+        self.bind(scope);
+        // All subscriptions use one local database. Avoid repeating schema
+        // checks per project, or multiplying lock delays by the project count.
+        let mut connection = None;
+        for _ in 0..self.current.len() {
+            let mut sub = self.current.pop_front().unwrap();
+            if Instant::now() < sub.when {
+                self.current.push_back(sub);
+                continue;
             }
-            if Instant::now() < *when {
-                return Ok(json!({}));
-            }
-            *when = Instant::now() + Duration::from_secs(2);
-            let db = open()?;
-            let tx = db.unchecked_transaction()?;
-            let Ok(g) = local(&tx, scope, name) else {
-                self.current = None;
-                return Ok(json!({"notice":"项目授权失效，监听已停止"}));
-            };
-            if g.id != *owner {
-                self.current = None;
-                return Ok(json!({"notice":"原授权已更换，请重新开启监听"}));
-            }
-            if let Some((id, s)) = g.next(&tx, true)?
-                && *last != id
-            {
-                *last = id;
-                return Ok(
-                    json!({"notice":format!("项目 {name} #{id}\n{s}"),"reaction":["think","收到项目消息"]}),
-                );
+            sub.when = Instant::now() + Duration::from_secs(2);
+            let result = (|| -> Result<Option<(i64, String)>> {
+                let db = match &connection {
+                    Some(db) => db,
+                    None => {
+                        let db = open()?;
+                        db.busy_timeout(Duration::from_millis(80))?;
+                        connection.insert(db)
+                    }
+                };
+                let tx = mail::transaction(db)?;
+                let g = local(&tx, scope, &sub.name)?;
+                ensure!(g.id == sub.owner, "原授权已更换，请重新开启监听");
+                let id: Option<i64> = tx.query_row(
+                    "SELECT min(id) FROM messages WHERE owner=? AND direction=1",
+                    [g.id],
+                    |row| row.get(0),
+                )?;
+                if id.is_none_or(|i| i == sub.last) {
+                    return Ok(None);
+                }
+                let found = g.next(&tx, true)?;
+                tx.commit()?;
+                Ok(found)
+            })();
+            match result {
+                Ok(Some((id, s))) => {
+                    sub.last = id;
+                    let msg = format!("项目 {} #{id}\n{s}", sub.name);
+                    self.current.push_back(sub);
+                    return Ok(json!({"notice":msg,"reaction":["think","收到项目消息"]}));
+                }
+                Ok(None) => self.current.push_back(sub),
+                Err(e) => {
+                    if let Some(rusqlite::Error::SqliteFailure(err, _)) =
+                        e.downcast_ref::<rusqlite::Error>()
+                        && matches!(
+                            err.code,
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    {
+                        sub.when = Instant::now() + Duration::from_millis(300);
+                        self.current.push_back(sub);
+                        break;
+                    }
+                    return Ok(json!({"notice":format!("{} 的监听已停止 · {e}",sub.name)}));
+                }
             }
         }
         Ok(json!({}))
     }
 }
 fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
-    let tx = db.unchecked_transaction()?;
+    let tx = mail::transaction(db)?;
     let g = remote(&tx, digest)?;
     let result = match req["method"].as_str().unwrap_or_default() {
         "initialize" => {
@@ -326,8 +307,8 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
             for (name, description, props, required, inbound) in [
                 (
                     "servant_send",
-                    "Send an explicit text message to the paired pet. Never forward other messages automatically.",
-                    json!({"text":{"type":"string","maxLength":4096}}),
+                    "Send only explicitly requested text to the paired pet (4096 UTF-8 bytes). Use a fresh 32-hex requestId per message and reuse it for retries.",
+                    json!({"text":{"type":"string","minLength":1,"maxLength":4096},"requestId":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"}}),
                     json!(["text"]),
                     true,
                 ),
@@ -363,11 +344,26 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
             let p = &req["params"];
             let args = p["arguments"].as_object().context("需要参数对象")?;
             let out = match p["name"].as_str() {
-                Some("servant_send") if args.len() == 1 => {
-                    json!({"queued":g.send(&tx,true,p["arguments"]["text"].as_str().context("text")?)?})
+                Some("servant_send")
+                    if args
+                        .keys()
+                        .all(|key| matches!(key.as_str(), "text" | "requestId")) =>
+                {
+                    let key = args
+                        .get("requestId")
+                        .map(|v| v.as_str().context("requestId"))
+                        .transpose()?;
+                    let (id, replay) = g.enqueue(
+                        &tx,
+                        true,
+                        p["arguments"]["text"].as_str().context("text")?,
+                        key,
+                    )?;
+                    json!({"queued":id,"replay":replay,"state":g.state(&tx,true,id)?})
                 }
                 Some("servant_status") if args.len() == 1 => {
-                    json!({"status":g.status(&tx,true,p["arguments"]["id"].as_i64().context("id")?)?})
+                    let id = p["arguments"]["id"].as_i64().context("id")?;
+                    json!({"status":g.status(&tx,true,id)?,"state":g.state(&tx,true,id)?})
                 }
                 Some("servant_next") if args.is_empty() => {
                     json!({"message":g.next(&tx,false)?.map(|(id,body)|json!({"id":id,"body":body}))})
@@ -478,12 +474,15 @@ mod tests {
         assert!(g.ack(&db, false, second).is_err());
         assert!(g.status(&db, true, first).is_err());
         assert_eq!(g.status(&db, false, first)?, "queued");
+        assert_eq!(g.next(&db, false)?.unwrap().0, first);
         g.ack(&db, false, first)?;
         g.ack(&db, false, first)?;
         assert_eq!(g.status(&db, false, first)?, "confirmed");
+        assert_eq!(g.next(&db, false)?.unwrap().0, second);
         g.ack(&db, false, second)?;
         for _ in 0..99 {
             let id = g.send(&db, false, "terse")?;
+            assert_eq!(g.next(&db, false)?.unwrap().0, id);
             g.ack(&db, false, id)?;
         }
         assert!(g.status(&db, false, first).is_err());
