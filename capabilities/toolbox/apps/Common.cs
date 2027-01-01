@@ -61,6 +61,14 @@ internal static partial class App {
         try{File.Delete(file);return true;}catch(IOException){return false;}
     }
     static T RedeemOnce<T>(string arg,string scope,bool requireBound=false){
+        // A second client can race DeleteOnClose. Windows file errors include
+        // the full path (and hence the secret ticket). Never forward those.
+        try{return OpenGrant<T>(arg,scope,requireBound);}
+        catch(InvalidDataException){throw;}
+        catch(IOException){throw new InvalidDataException("授权正在使用、已失效或无法读取。");}
+        catch(UnauthorizedAccessException){throw new InvalidDataException("无法访问授权或授权已失效。");}
+    }
+    static T OpenGrant<T>(string arg,string scope,bool requireBound){
         if(String.IsNullOrEmpty(arg)||arg.Length!=32||!arg.All(Uri.IsHexDigit))
             throw new InvalidDataException("请从桌面工具复制授权指令。");
         string directory=TicketFolder<T>();

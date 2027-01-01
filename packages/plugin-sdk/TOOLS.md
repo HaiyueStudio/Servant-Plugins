@@ -65,6 +65,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | office.document、office.sheet、office.budget | title、body | 新建的 DOCX 或 XLSX |
 | office.columnchart、office.linechart | title、body | 含可编辑柱状图、折线图的 XLSX，另附 chart、categories、series |
 | office.weekly、office.minutes | title、sections | 三段非空文本组成的数组，生成 DOCX |
+| office.guide | ticket | 用户核对的 1–6 张截图，生成带步骤说明的 DOCX，返回 path、bytes、format、steps |
 | office.receivechart | ticket | 当前档案的图表草稿，领取时生成新 XLSX 和图表计数 |
 | office.revise | ticket | 已授权的修改副本，原件保留 |
 | office.review | ticket | 已预览的 Word 段落摘录、Excel 筛选摘要或仅统计结果 |
@@ -96,6 +97,16 @@ export async function setReviewedChoice(installation, scope, ticket) {
 - 两项操作均为 interact，取消方式为 none。未启动前可以取消调用。任务开始后等待结束。核对成功只返回 `changed`、`verified` 和 `submitted` 三个布尔字段，未附带标题、名称、选项或原值。submitted 为 false 仅表示工具未点击提交。
 - 若工具已尝试操作而无法确认结果，JSONL 返回 `ok=false` 和 `error.code=unverified`，Node SDK 抛出同码 ToolError。多项填表也会在部分写入后核对失败时返回此错误，并保留已尝试项数。超时、连接中断和未知错误同样可能发生在写入之后。请让用户核实实际状态，不能盲目重试。
 - `npm run check:choices` 运行受控表单和真实宿主，测试本地选取、预检、授权、不同客户端并发及控件联动。测试不枚举用户的窗口。
+
+### 图文说明
+
+工具箱 0.18.0 新增 `office.guide`。只为当前会话授予该权限即可。它不能捕获新窗口、列出成果、从任意路径加载图片或更改说明文字。用户先在同一角色和项目中逐一交接已有的 PNG 成果，在「文档与表格 → 图文说明」核对原图、顺序、标题和说明，再授权生成。只把最后签发的图文说明码交给工具，不传各图的交接码。
+
+~~~js
+const {data} = await call('office.guide', {ticket});
+~~~
+
+最早的截图交接到期时整份申请失效。重新交接或撤销其中任何一张，尚未领取的文档都无法生成。领用时复核文件快照与全部交接记录，图片原样嵌入。只能创建新文件，不支持取消。授权码只能使用一次，失败或断连后先查结果，不要自动重试。绑定的 scope 由受信任的调用方提供，不能防范同一 Windows 用户下的恶意进程。
 
 ### 组合填表
 

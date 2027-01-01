@@ -10,6 +10,7 @@ internal static partial class App {
     sealed class Section {
         internal string Style,Text;
         internal List<string[]> Grid;
+        internal GuidePhoto Picture;
         internal Section(string style,string text){Style=style;Text=text;}
     }
     static List<Section> Outline(string op,string title,string body){
@@ -117,7 +118,17 @@ internal static partial class App {
     }
     static void Report(ZipArchive z,XElement types,List<Section> paragraphs){
         types.Add(Type("word/styles.xml","wordprocessingml.styles"),Type("word/footer1.xml","wordprocessingml.footer"));
-        Part(z,"word/_rels/document.xml.rels",new XElement(Rel+"Relationships",Link("style","styles","styles.xml"),Link("foot","footer","footer1.xml")));
+        var links=new XElement(Rel+"Relationships",Link("style","styles","styles.xml"),Link("foot","footer","footer1.xml"));
+        if(paragraphs.Any(p=>p.Picture!=null))
+            types.Add(new XElement(CT+"Default",new XAttribute("Extension","png"),new XAttribute("ContentType","image/png")));
+        var blocks=new List<XElement>();
+        int index=0;
+        foreach(var p in paragraphs){
+            if(p.Picture!=null)blocks.Add(EmbedPhoto(z,links,p.Picture,++index));
+            else if(p.Grid!=null)blocks.Add(ReportGrid(p.Grid));
+            else blocks.Add(ReportParagraph(p.Style,p.Text));
+        }
+        Part(z,"word/_rels/document.xml.rels",links);
         Part(z,"word/styles.xml",new XElement(W+"styles",
             ReportStyle("Normal","Normal",22,"21374C",false,0,140),
             ReportStyle("Title","Title",40,"114C50",true,0,360),
@@ -137,6 +148,6 @@ internal static partial class App {
             new XElement(W+"pgMar",new[]{"top","right","bottom","left","header","footer","gutter"}.Select((s,i)=>
                 new XAttribute(W+s,i<4?1440:i<6?720:0))));
         Part(z,"word/document.xml",new XElement(W+"document",new XAttribute(XNamespace.Xmlns+"w",W),
-            new XElement(W+"body",paragraphs.Select(p=>p.Grid==null?ReportParagraph(p.Style,p.Text):ReportGrid(p.Grid)),section)));
+            new XElement(W+"body",blocks,section)));
     }
 }

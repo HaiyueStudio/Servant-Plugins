@@ -165,6 +165,14 @@ pub const TOOLS: &[Tool] = &[
     ),
     tool!(
         "Office",
+        "guide",
+        ["图文说明"],
+        Ticket,
+        "create",
+        "将同档案同项目核对过的截图与步骤写入 Word 文档"
+    ),
+    tool!(
+        "Office",
         "receivechart",
         ["接收图表"],
         Ticket,

@@ -135,6 +135,9 @@ internal static partial class App {
         f.KeyPreview=true;
         f.MinimizeBox=true;
         ResultsButton(f,400);
+        ButtonAt(f,"图文说明",246,12,140).Click+=(o,e)=>{
+            using(var dialog=GuideForm(ConfirmGuide))dialog.ShowDialog(f);
+        };
         ButtonAt(f,"检索与汇总",561,12,168).Click+=(o,e)=>{
             using(var dialog=ReadingForm(PickReading,ConfirmReading))dialog.ShowDialog(f);
         };

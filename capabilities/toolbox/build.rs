@@ -26,6 +26,8 @@ fn main() {
                 "apps\\Chart.cs",
                 "apps\\ChartPreview.cs",
                 "apps\\Report.cs",
+                "apps\\Guide.cs",
+                "apps\\GuideForm.cs",
                 "apps\\OfficeForm.cs",
                 "apps\\Revision.cs",
                 "apps\\RevisionForm.cs",

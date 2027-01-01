@@ -34,7 +34,7 @@ try {
     if($LASTEXITCODE -or $toolVersion.Trim() -cne $catalogVersion){throw 'Toolbox version mismatch'}
     $inventory=& $broker --tool-catalog | ConvertFrom-Json
     if($LASTEXITCODE -or $inventory.v -ne 1){throw 'Toolbox catalog unavailable'}
-    $scoped=@{'office.review'='read';'office.extract'='create';'office.revise'='copy';'office.receivechart'='create'}
+    $scoped=@{'office.review'='read';'office.extract'='create';'office.revise'='copy';'office.receivechart'='create';'office.guide'='create'}
     foreach($operation in $scoped.Keys){
         $entry=@($inventory.tools|Where-Object id -ceq $operation)
         if($entry.Count -ne 1 -or !$entry[0].oneUseTicket -or $entry[0].effect -cne $scoped[$operation]){
