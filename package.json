@@ -25,6 +25,7 @@
     "pack:plugins": "npm run build && node tools/catalog.mjs",
     "version:plugin": "node tools/version.mjs",
     "check:delivery": "node tools/check-delivery.mjs",
+    "check:diagnostics": "python -B -X utf8 capabilities/toolbox/tools/diagnostics.py",
     "check:projects": "python -X utf8 capabilities/toolbox/tools/projects.py && python -X utf8 capabilities/toolbox/tools/pairing.py",
     "check:inbox": "python -B -X utf8 capabilities/toolbox/tools/inbox.py",
     "check:reply": "python -B -X utf8 capabilities/toolbox/tools/reply.py",

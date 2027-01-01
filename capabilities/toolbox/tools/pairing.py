@@ -25,6 +25,15 @@ def control(op, deny=False, **kv):
     return reply.get("data")
 
 
+def diagnostic(peer,can_send,can_fetch):
+    health=peer.tool("servant_probe")
+    assert 115<health.pop("checkUntil")-time.time()<=121
+    tag=health.pop("check")
+    assert tag.startswith("P-") and len(tag)==12
+    assert health==dict(ok=True,rootChecked=False,canSend=can_send,canFetch=can_fetch)
+    return tag
+
+
 def probe(text, marker):
     result = subprocess.check_output([host, "--extension-test", "tools", text],encoding="utf-8",timeout=12)
     assert marker in result, "host response mismatch for " + text.split()[0]
@@ -42,6 +51,8 @@ class Rpc:
         self.p.stdin.write(json.dumps(payload).encode()+b"\n")
         self.p.stdin.flush()
         response = json.loads(self.p.stdout.readline())
+        if not deny and "error" in response and params.get("name")=="servant_probe":
+            raise AssertionError("probe failed: "+str(response["error"].get("message","unknown")))
         assert response.get("id")==str(self.serial) and ("error" in response)==deny, "incorrect reply to "+method
         return response.get("result")
 
@@ -63,7 +74,7 @@ class Rpc:
 
 def ui(action):
     picture = os.environ.get("SERVANT_QA_IMAGES")
-    extra = [str(Path(picture)/"project-fixture.png")] if action=="approve" and picture else []
+    extra = [str(Path(picture)/("project-"+action+".png"))] if action in ("approve","activity") and picture else []
     subprocess.run([fixture, form, action, *extra], timeout=18, check=True)
 
 
@@ -466,6 +477,22 @@ def verify_upgrade():
     print(f"PASS actual 0.3.0 grant and queued plaintext consumed on {version}, new protected messages, revocation")
 
 
+def check_expiring_view():
+    grant=approve(scope,"studio","both")
+    active=connect(profile(grant))
+    diagnostic(active,True,True)
+    db=sqlite3.connect(database)
+    try:
+        with db:
+            db.execute("UPDATE grants SET expires=unixepoch()+4 WHERE id=?",[grant["id"]])
+    finally:
+        db.close()
+    ui("expire")
+    assert control("list")=={"pending":[],"grants":[]}
+    active.tool("servant_probe",True)
+    print("PASS native countdown cleared activity, expired grant cannot probe")
+
+
 def verify():
     probe("配对项目 studio","待确认")
     row=request(scope,"studio")
@@ -498,6 +525,17 @@ def verify():
         assert isinstance(blob,bytes) and b"MCP synthetic reply" not in blob
     db.close()
     assert "synthetic" not in json.dumps(control("list"))
+    tag=diagnostic(peer,True,True)
+    probe("项目诊断 studio",tag)
+    key=dict(scope=scope,name="studio",id=active["id"])
+    stats=control("diagnostics",**key)
+    assert stats["check"]==tag and stats["events"][0]["code"]=="Probe" and stats["configState"]=="本机配置可用"
+    assert all(part not in json.dumps(stats) for part in ["synthetic",cfg["args"][-1],digest,"whale/",str(work)])
+    ui("activity")
+    reset=control("diagnostics",**key)
+    assert not reset["check"] and not reset["events"] and reset["contacted"]==0 and control("list")["grants"][0]["inbox"]==1
+    assert peer.tool("servant_probe")["ok"]
+    print("PASS native diagnostics, explicit reset preserves active grant, unread message and transport")
     ui("revoke")
     assert not control("list")["grants"]
     peer.tool("servant_next",True)
@@ -514,8 +552,10 @@ def verify():
     ui("revoke")
     replacement=approve(scope,"studio","in")
     scoped=connect(profile(replacement))
-    assert [t["name"] for t in scoped.rpc("tools/list")["tools"]]==["servant_send","servant_status"]
+    assert [t["name"] for t in scoped.rpc("tools/list")["tools"]]==["servant_send","servant_status","servant_probe"]
+    diagnostic(scoped,True,False)
     scoped.tool("servant_next",True)
+    assert control("diagnostics",scope=scope,name="studio",id=replacement["id"])["events"][0]["code"]=="Denied"
     scoped.tool("servant_send",text="different owner")
     assert "未授权此方向" in pet.command("发送项目 studio | denied")["notice"]
     time.sleep(2.1)
@@ -525,7 +565,8 @@ def verify():
     assert "different owner" in pet.command("项目消息 studio")["notice"]
     other=approve("maple/fixture","studio","out")
     out=connect(profile(other))
-    assert {t["name"] for t in out.rpc("tools/list")["tools"]}=={"servant_next","servant_ack"}
+    assert {t["name"] for t in out.rpc("tools/list")["tools"]}=={"servant_next","servant_ack","servant_probe"}
+    diagnostic(out,False,True)
     out.tool("servant_send",True,text="denied")
     assert "等待对端读取" in pet.command("发送项目 studio | maple-only","maple/fixture")["notice"]
     assert out.tool("servant_next")["message"]["body"]=="maple-only"
@@ -553,7 +594,13 @@ def verify():
         begin=time.monotonic()
         late=json.loads(slow.p.stdout.readline())
         assert late["id"]==8 and "超时" in late["error"]["message"] and time.monotonic()-begin>=9.5
-        print("PASS unresponsive client timed out without sending")
+        tested=control("diagnostics",id=item["id"],scope="maple/fake",name="synthetic")
+        assert tested["events"][0]["code"]=="Timeout"
+        assert not any(marker in json.dumps(tested) for marker in ["Fixtures","silent-peer","bound OK"])
+        if "--sdk" in sys.argv:
+            counts={e["code"]:e["total"] for e in tested["events"]}
+            assert counts["WrongRoot"]==4 and counts["RootCount"]==2 and counts["Probe"]==1 and counts["NoRoots"]==1
+        print("PASS unresponsive client timed out without sending, directory rejection counters")
     orphan=request(scope,"ignore")
     control("dismiss",code=orphan["code"])
     assert not control("list")["pending"]
@@ -565,7 +612,7 @@ def verify():
     out.tool("servant_next",True)
     assert control("list")=={"grants":[],"pending":[]}
     with sqlite3.connect(database) as db:
-        for table in ["messages","profiles","grants","pairing","root_bindings","receipts"]:
+        for table in ["messages","profiles","grants","pairing","root_bindings","receipts","project_activity","project_probes"]:
             assert db.execute("SELECT count(*) FROM "+table).fetchone()[0]==0
     db.close()
     print("PASS same-name project isolation, no implicit resubscribe, expired grant and queue cleanup")
@@ -607,6 +654,8 @@ if __name__=="__main__":
                 verify_diagnostic_disconnect()
                 verify_host_listener()
             verify()
+            if "--expiry-ui" in sys.argv:
+                check_expiring_view()
             pet.rpc("shutdown")
         finally:
             for peer in peers:

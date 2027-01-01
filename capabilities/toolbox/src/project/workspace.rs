@@ -74,27 +74,35 @@ impl Session {
         check: &Check,
         response: &Value,
     ) -> Result<Value> {
-        ensure!(
-            check.started.elapsed() < Duration::from_secs(10),
-            "项目目录核对超时"
-        );
-        let roots = response["result"]["roots"]
+        let reject = |event: Event, reason: &'static str| {
+            event.record(db, digest);
+            Err(anyhow::anyhow!(reason))
+        };
+        if check.started.elapsed() >= Duration::from_secs(10) {
+            return reject(Event::Timeout, "项目目录核对超时");
+        }
+        let Some(roots) = response["result"]["roots"]
             .as_array()
-            .context("未收到项目目录")?;
-        ensure!(roots.len() == 1, "授权仅允许一个项目目录");
-        let actual = fingerprint(roots[0]["uri"].as_str().context("缺少项目目录 URI")?)?;
-        ensure!(self.root.as_ref() == Some(&actual), "非授权项目目录");
+            .filter(|list| list.len() == 1 && response.get("error").is_none())
+        else {
+            return reject(Event::RootCount, "授权仅允许一个项目目录");
+        };
+        let actual = roots[0]["uri"].as_str().and_then(|s| fingerprint(s).ok());
+        if actual.is_none() || actual != self.root {
+            return reject(Event::WrongRoot, "非授权项目目录");
+        }
         // Recheck grant and direction in a fresh transaction after the round trip.
-        request(db, digest, &check.request)
+        request(db, digest, self.root.as_deref(), &check.request)
     }
     pub(super) fn wait_time(&self) -> Option<Duration> {
         self.pending
             .as_ref()
             .map(|p| Duration::from_secs(10).saturating_sub(p.started.elapsed()))
     }
-    pub(super) fn timeout(&mut self) -> Option<Value> {
+    pub(super) fn timeout(&mut self, db: &Connection, digest: &str) -> Option<Value> {
         if self.wait_time().is_some_and(|delay| delay.is_zero()) {
             let check = self.pending.take()?;
+            Event::Timeout.record(db, digest);
             return Some(Self::reply(
                 &check.request["id"],
                 Err(anyhow::anyhow!("项目目录核对超时")),
@@ -124,6 +132,7 @@ impl Session {
             if method == Some("notifications/roots/list_changed")
                 && let Some(check) = self.pending.take()
             {
+                Event::Switched.record(db, digest);
                 return Ok(Some(Self::reply(
                     &check.request["id"],
                     Err(anyhow::anyhow!("项目目录已切换，请重试")),
@@ -135,6 +144,7 @@ impl Session {
                     .as_ref()
                     .is_some_and(|p| v["params"]["requestId"] == p.request["id"])
             {
+                Event::Cancelled.record(db, digest);
                 self.pending = None;
             }
             return Ok(None);
@@ -143,9 +153,10 @@ impl Session {
         let result = match method {
             Some("initialize") if !self.ready => {
                 if self.root.is_some() && !v["params"]["capabilities"]["roots"].is_object() {
+                    Event::NoRoots.record(db, digest);
                     Err(anyhow::anyhow!("此连接需要支持 roots/list 的项目客户端"))
                 } else {
-                    let out = request(db, digest, &v);
+                    let out = request(db, digest, self.root.as_deref(), &v);
                     self.ready = out.is_ok();
                     out
                 }
@@ -153,11 +164,9 @@ impl Session {
             Some("initialize") => Err(anyhow::anyhow!("已初始化")),
             _ if !self.ready => Err(anyhow::anyhow!("需要初始化")),
             Some("tools/call") if self.root.is_some() => {
-                if self
-                    .pending
-                    .as_ref()
-                    .is_some_and(|p| p.started.elapsed() < Duration::from_secs(10))
-                {
+                // An expired request still owns its reply until timeout() drains it.
+                if self.pending.is_some() {
+                    Event::Busy.record(db, digest);
                     Err(anyhow::anyhow!("另一项操作正在核对项目目录"))
                 } else if remote(db, digest).is_err() {
                     Err(anyhow::anyhow!("授权已失效"))
@@ -173,7 +182,7 @@ impl Session {
                     return Ok(Some(query));
                 }
             }
-            _ => request(db, digest, &v),
+            _ => request(db, digest, self.root.as_deref(), &v),
         };
         Ok(Some(Self::reply(id, result)))
     }
@@ -188,7 +197,12 @@ mod tests {
         schema(&db)?;
         let key = grant(&db, "maple/studio", "work", "both")?;
         let digest = hash(&key);
-        let mut session = Session::new(Some(fingerprint("file:///D:/Synthetic")?));
+        let root = fingerprint("file:///D:/Synthetic")?;
+        db.execute(
+            "INSERT INTO root_bindings(owner,fingerprint) VALUES(?,?)",
+            params![db.last_insert_rowid(), root],
+        )?;
+        let mut session = Session::new(Some(root));
         session.respond(
             &db,
             &digest,
@@ -210,7 +224,7 @@ mod tests {
                 }
                 "timeout" => {
                     session.pending.as_mut().unwrap().started -= Duration::from_secs(11);
-                    assert_eq!(session.timeout().unwrap()["id"], 1);
+                    assert_eq!(session.timeout(&db, &digest).unwrap()["id"], 1);
                 }
                 "switch" => {
                     session.respond(
@@ -223,6 +237,18 @@ mod tests {
                     db.execute("DELETE FROM grants", [])?;
                 }
             }
+            let mut stmt =
+                db.prepare("SELECT kind FROM project_activity ORDER BY seq DESC LIMIT 1")?;
+            let latest = stmt.query_row([], |r| r.get::<_, String>(0)).optional()?;
+            assert_eq!(
+                latest.as_deref(),
+                match op {
+                    "cancel" => Some("Cancelled"),
+                    "timeout" => Some("Timeout"),
+                    "switch" => Some("Switched"),
+                    _ => None,
+                }
+            );
             let result = session.respond(&db, &digest, response)?;
             if op == "revoke" {
                 assert!(result.unwrap()["error"].is_object());

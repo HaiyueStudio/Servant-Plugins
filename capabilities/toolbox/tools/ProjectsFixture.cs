@@ -41,7 +41,7 @@ class ProjectsFixture {
                     var ttl=form.Controls.OfType<ComboBox>().Single(c=>c.AccessibleName=="授权时间");
                     var text=form.Controls.OfType<TextBox>().Single(c=>c.ReadOnly);
                     await Until(()=>button("刷新").Enabled);
-                    if(args[1]!="revoke"){
+                    if(args[1]!="revoke"&&args[1]!="activity"&&args[1]!="expire"){
                         Require(pending.Items.Count==1&&grants.Items.Count==0,"Expected one synthetic request");
                         Require(mode.SelectedIndex==0&&ttl.SelectedIndex==0,"Unsafe defaults");
                         Require(!button("核对并批准").Enabled,"No explicit selection");
@@ -70,7 +70,49 @@ class ProjectsFixture {
                     Require(text.Text=="/tools 后台监听 "+grants.Items[0].SubItems[1].Text,"Unexpected inbox command");
                     Require(text.SelectedText==text.Text,"Command not selected");
                     text.Clear();
-                    if(args[1]=="revoke"){
+                    if(args[1]=="activity"||args[1]=="expire"){
+                        Require(button("连接诊断").Enabled,"No diagnostics entry");
+                        Exception failure=null;
+                        bool finished=false;
+                        form.BeginInvoke((Action)(async()=>{
+                            var child=Application.OpenForms.Cast<Form>().Single(c=>c.Text=="连接诊断");
+                            try{
+                                var reload=child.Controls.OfType<Button>().Single(c=>c.Text=="刷新诊断");
+                                var clear=child.Controls.OfType<Button>().Single(c=>c.Text=="清除统计");
+                                var stats=child.Controls.OfType<ListView>().Single();
+                                await Until(()=>reload.Enabled&&clear.Enabled&&stats.Items.Count>=2);
+                                if(args[1]=="expire"){
+                                    Require(child.Controls.OfType<Label>().Any(c=>c.Text.Contains("P-")),"No initial live code");
+                                    await Until(()=>child.Controls.OfType<Label>().Any(c=>c.Text.Contains("授权已过期")));
+                                    Require(!clear.Enabled&&stats.Items.Count==0&&!child.Controls.OfType<Label>().Any(c=>c.Text.Contains("P-")),"Stale expired view");
+                                    finished=true;return;
+                                }
+                                Require(stats.Items.Count>=4,"Incomplete diagnostic list");
+                                Require(child.Controls.OfType<Label>().Any(c=>c.Text.Contains("P-")),"Missing check number");
+                                Require(stats.Items[0].Text=="自检通过","Missing probe or incorrect order");
+                                Require(child.Controls.OfType<Label>().Any(c=>c.Text.Contains("本机配置可用")),"Profile unreadable");
+                                Require(!child.Controls.Cast<Control>().Any(c=>c.Text.Contains("synthetic")||c.Text.Contains("--project-profile")),"Sensitive content");
+                                if(args.Length==3){
+                                    using(var frame=new Bitmap(child.Width,child.Height)){
+                                        child.DrawToBitmap(frame,new Rectangle(0,0,child.Width,child.Height));
+                                        frame.Save(args[2],System.Drawing.Imaging.ImageFormat.Png);
+                                    }
+                                }
+                                stats.Items.Cast<ListViewItem>().First(i=>i.Text=="请求未完成").Selected=true;
+                                await Until(()=>child.Controls.OfType<Label>().Any(c=>c.Text.Contains("工具名称和参数")));
+                                clear.PerformClick();
+                                await Until(()=>reload.Enabled&&!clear.Enabled&&stats.Items.Count==0);
+                                Require(!child.Controls.OfType<Label>().Any(c=>c.Text.Contains("P-")),"Stale check number");
+                                Require(confirmations==1,"Missing confirmation for clear");
+                                finished=true;
+                            }catch(Exception ex){failure=ex;}
+                            finally{child.Dispose();}
+                        }));
+                        button("连接诊断").PerformClick();
+                        if(failure!=null)throw failure;
+                        Require(finished,"Modal test interrupted");
+                        await Until(()=>button("刷新").Enabled);
+                    }else if(args[1]=="revoke"){
                         button("撤销并清空").PerformClick();
                         Require(confirmations==1,"No revoke confirmation");
                         await Until(()=>button("刷新").Enabled&&grants.Items.Count==0);

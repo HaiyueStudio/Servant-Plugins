@@ -12,6 +12,7 @@ pub(super) fn setup(db: &Connection) -> Result<()> {
     Ok(())
 }
 pub(super) fn expire(db: &Connection) -> Result<()> {
+    db.execute("DELETE FROM project_probes WHERE expires<=unixepoch()", [])?;
     db.execute("DELETE FROM pairing WHERE expires<=unixepoch()", [])?;
     db.execute("DELETE FROM grants WHERE expires<=unixepoch()", [])?;
     Ok(())
@@ -139,6 +140,7 @@ fn create(db: &Connection, v: &Value) -> Result<Value> {
 fn configuration(db: &Connection, id: i64) -> Result<Value> {
     let selector=db.query_row("SELECT selector FROM profiles JOIN grants ON owner=id WHERE id=? AND expires>unixepoch()",
         [id],|r|r.get::<_,String>(0)).context("没有可用的本机连接配置")?;
+    digest(db, &selector).context("本机配置无法读取，请撤销并重新配对")?;
     let exe = std::env::current_exe()?;
     let home = std::env::var("LOCALAPPDATA")?;
     Ok(
@@ -177,6 +179,7 @@ fn handle(db: &Connection, v: &Value) -> Result<Value> {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             json!({"pending":pending,"grants":grant_info(&tx,None)?})
         }
+        Some("diagnostics" | "clearActivity") => activity::manage(&tx, v)?,
         Some("history" | "preview" | "withdraw" | "receive" | "post") => mail::manage(&tx, v)?,
         Some("approve") => create(&tx, v)?,
         Some("dismiss") => {

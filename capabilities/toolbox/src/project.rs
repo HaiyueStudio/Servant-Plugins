@@ -1,4 +1,6 @@
 //! Explicit local mailboxes. The MCP peer cannot select a project, actor, file, or desktop command.
+mod activity;
+use activity::Event;
 pub mod approval;
 mod draft;
 pub mod inbox;
@@ -21,7 +23,7 @@ fn open() -> Result<Connection> {
     let db = Connection::open(home.join("mailboxes.sqlite3"))?;
     db.busy_timeout(Duration::from_millis(700))?;
     schema(&db)?;
-    if db.query_row("SELECT EXISTS(SELECT 1 FROM grants WHERE expires<=unixepoch()) OR EXISTS(SELECT 1 FROM pairing WHERE expires<=unixepoch())",[],|r|r.get::<_,bool>(0))?{
+    if db.query_row("SELECT EXISTS(SELECT 1 FROM grants WHERE expires<=unixepoch()) OR EXISTS(SELECT 1 FROM pairing WHERE expires<=unixepoch()) OR EXISTS(SELECT 1 FROM project_probes WHERE expires<=unixepoch())",[],|r|r.get::<_,bool>(0))?{
         approval::expire(&db)?;
     }
     Ok(db)
@@ -38,6 +40,7 @@ fn schema(db: &Connection) -> Result<()> {
         CREATE INDEX IF NOT EXISTS recent ON receipts(owner,direction,id);")?;
     mail::setup(db)?;
     reply::setup(db)?;
+    activity::setup(db)?;
     approval::setup(db)
 }
 fn hash(s: &str) -> String {
@@ -211,6 +214,10 @@ impl Watch {
         }
         let g = local(&tx, scope, name)?;
         let msg = match op {
+            "项目诊断" => {
+                ensure!(!tail.contains('|'), "诊断只需要项目代号");
+                activity::summary(&tx, &g, name)?
+            }
             "发送项目" => format!(
                 "已加入 {} 的发件箱 #{}，等待对端读取",
                 name,
@@ -309,11 +316,68 @@ impl Watch {
         Ok(json!({}))
     }
 }
-fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
+fn call_tool(tx: &Connection, g: &Grant, bound: bool, req: &Value) -> Result<(Event, Value)> {
+    let p = &req["params"];
+    let args = p["arguments"].as_object().context("需要参数对象")?;
+    let (event, out) = match p["name"].as_str() {
+        Some("servant_send")
+            if args
+                .keys()
+                .all(|key| matches!(key.as_str(), "text" | "requestId" | "replyTo")) =>
+        {
+            let key = args
+                .get("requestId")
+                .map(|v| v.as_str().context("requestId"))
+                .transpose()?;
+            let (id, replay) = g.enqueue(
+                tx,
+                true,
+                p["arguments"]["text"].as_str().context("text")?,
+                key,
+                reply::target(&p["arguments"])?,
+            )?;
+            (
+                if replay { Event::Retry } else { Event::Sent },
+                json!({"queued":id,"replay":replay,"state":g.state(tx,true,id)?}),
+            )
+        }
+        Some("servant_status") if args.len() == 1 => {
+            let id = p["arguments"]["id"].as_i64().context("id")?;
+            (
+                Event::Status,
+                json!({"status":g.status(tx,true,id)?,"state":g.state(tx,true,id)?}),
+            )
+        }
+        Some("servant_next") if args.is_empty() => {
+            let message = g.deliver(tx)?;
+            (
+                if !message.is_null() {
+                    Event::Read
+                } else {
+                    Event::Empty
+                },
+                json!({"message":message}),
+            )
+        }
+        Some("servant_ack") if args.len() == 1 => {
+            g.ack(tx, false, p["arguments"]["id"].as_i64().context("id")?)?;
+            (Event::Ack, json!({"ack":true}))
+        }
+        Some("servant_probe") if args.is_empty() => (Event::Probe, activity::probe(tx, g, bound)?),
+        _ => bail!("未知工具或参数错误"),
+    };
+    Ok((event, out))
+}
+fn request(db: &Connection, digest: &str, root: Option<&str>, req: &Value) -> Result<Value> {
     let tx = mail::transaction(db)?;
     let g = remote(&tx, digest)?;
+    ensure!(
+        workspace::binding(&tx, g.id)?.as_deref() == root,
+        "目录授权已变化，请重新连接"
+    );
     let result = match req["method"].as_str().unwrap_or_default() {
         "initialize" => {
+            Event::Connected.record(&tx, digest);
             json!({"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"servant-mailbox","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
@@ -357,43 +421,31 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
                     list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}))
                 }
             }
+            list.push(json!({"name":"servant_probe",
+                "description":"Check this local grant and any required workspace without reading, sending or acknowledging mail. Returns caller permissions and a temporary non-authorizing check number to compare locally. Never send private data.",
+                "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}));
             json!({"tools":list})
         }
         "tools/call" => {
-            let p = &req["params"];
-            let args = p["arguments"].as_object().context("需要参数对象")?;
-            let out = match p["name"].as_str() {
-                Some("servant_send")
-                    if args
-                        .keys()
-                        .all(|key| matches!(key.as_str(), "text" | "requestId" | "replyTo")) =>
-                {
-                    let key = args
-                        .get("requestId")
-                        .map(|v| v.as_str().context("requestId"))
-                        .transpose()?;
-                    let (id, replay) = g.enqueue(
-                        &tx,
-                        true,
-                        p["arguments"]["text"].as_str().context("text")?,
-                        key,
-                        reply::target(&p["arguments"])?,
-                    )?;
-                    json!({"queued":id,"replay":replay,"state":g.state(&tx,true,id)?})
+            let (event, out) = match call_tool(&tx, &g, root.is_some(), req) {
+                Ok(result) => result,
+                Err(error) => {
+                    let event = match req["params"]["name"].as_str() {
+                        Some("servant_next" | "servant_ack") if g.check(false).is_err() => {
+                            Event::Denied
+                        }
+                        Some("servant_status" | "servant_send") if g.check(true).is_err() => {
+                            Event::Denied
+                        }
+                        _ => Event::Failed,
+                    };
+                    // Never commit a partial operation just to count its rejection.
+                    drop(tx);
+                    event.record(db, digest);
+                    return Err(error);
                 }
-                Some("servant_status") if args.len() == 1 => {
-                    let id = p["arguments"]["id"].as_i64().context("id")?;
-                    json!({"status":g.status(&tx,true,id)?,"state":g.state(&tx,true,id)?})
-                }
-                Some("servant_next") if args.is_empty() => {
-                    json!({"message":g.deliver(&tx)?})
-                }
-                Some("servant_ack") if args.len() == 1 => {
-                    g.ack(&tx, false, p["arguments"]["id"].as_i64().context("id")?)?;
-                    json!({"ack":true})
-                }
-                _ => bail!("未知工具或参数错误"),
             };
+            event.record(&tx, digest);
             json!({"content":[{"type":"text","text":out.to_string()}]})
         }
         _ => bail!("不支持该方法"),
@@ -414,6 +466,10 @@ pub fn mcp(selector: Option<&str>) -> Result<()> {
         None => hash(&std::env::var("SERVANT_PROJECT_KEY").context("需要项目授权")?),
     };
     let g = remote(&db, &digest)?;
+    // Only an authenticated, dedicated MCP process can wait through a burst
+    // of concurrent mailbox writes. Keep the shorter desktop poll timeout.
+    // SQLite waits for the transaction lock; we never replay the tool call.
+    db.busy_timeout(Duration::from_secs(4))?;
     let mut session = workspace::Session::new(workspace::binding(&db, g.id)?);
     // A client may advertise roots and then never reply. Keep memory bounded and
     // expire the in-flight request even while stdin is blocked on the next line.
@@ -436,7 +492,7 @@ pub fn mcp(selector: Option<&str>) -> Result<()> {
         })?;
     let mut stdout = std::io::stdout().lock();
     loop {
-        if let Some(reply) = session.timeout() {
+        if let Some(reply) = session.timeout(&db, &digest) {
             writeln!(stdout, "{reply}")?;
             stdout.flush()?;
         }

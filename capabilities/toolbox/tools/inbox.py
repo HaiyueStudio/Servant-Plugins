@@ -72,6 +72,12 @@ def cases():
     print('PASS inbox handshake, strict allowlist, atomic denial, direction, scope and command isolation')
     path=root/'HaiyuePet/tools/mailboxes.sqlite3'
     with peer(first) as p, peer(second) as q, listener() as c:
+        with listener() as empty:
+            initial=subscribe(empty,['first','second'])
+            assert all(item['waiting']==item['latest']==0 for item in initial['items'])
+            assert p.tool('servant_probe')['check']!=q.tool('servant_probe')['check']
+            assert poll(empty)==initial
+        print('PASS checking two connected mailboxes produces no inbox notification')
         alpha=p.tool('servant_send',text='PRIVATE_INBOX alpha')['queued']
         beta=q.tool('servant_send',text='PRIVATE_INBOX beta')['queued']
         with closing(sqlite3.connect(path)) as db:
@@ -83,6 +89,7 @@ def cases():
         assert counts=={'items':[dict(project='first',waiting=1,latest=alpha),
                                   dict(project='second',waiting=1,latest=beta)]}
         assert poll(c)==counts and digest(path)==before
+        assert p.tool('servant_probe')['ok'] and poll(c)==counts
         assert p.tool('servant_status',id=alpha)['state']=='waiting'
         assert q.tool('servant_status',id=beta)['state']=='waiting'
         assert q.tool('servant_next')['message'] is None
@@ -111,11 +118,13 @@ def game(role, title):
             for line in proc.stdout:
                 if line.strip()=='DELIVER':
                     assert phase==0
+                    assert p.tool('servant_probe')['ok']
                     number=p.tool('servant_send',text='PRIVATE_INBOX /tools 文档 DO_NOT_RUN | test')['queued']
                     phase=1
                 elif line.strip()=='REVOKE':
                     assert phase==1 and p.tool('servant_status',id=number)['state']=='waiting'
                     revoke(scope,'game-fixture')
+                    p.tool('servant_probe',True)
                     grant(scope,'game-fixture')
                     phase=2
                 elif line.startswith('PASS '+role+' simultaneous game'):

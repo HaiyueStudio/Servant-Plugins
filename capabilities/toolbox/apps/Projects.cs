@@ -27,6 +27,14 @@ internal static partial class App {
         public string Identity {get{return scope+"  /  "+name;}}
     }
     sealed class Data {
+        public string check{get;set;}
+        public long checkUntil{get;set;}
+        public string configState{get;set;}
+        public bool bound{get;set;}
+        public string mode{get;set;}
+        public long expires{get;set;}
+        public long contacted{get;set;}
+        public Usage[] events{get;set;}
         public Pairing[] pending{get;set;}
         public Pairing[] grants{get;set;}
         public object config{get;set;}
@@ -87,6 +95,7 @@ internal static partial class App {
     internal static Form ProjectForm(Func<Form,string,bool> confirm){
         var f=Panel("项目授权中心",676);
         f.ClientSize=new Size(952,676);f.MinimizeBox=true;
+        var diagnose=ButtonAt(f,"连接诊断",487,14,141);
         var watch=ButtonAt(f,"后台监听指令",642,14,160);
         var refresh=ButtonAt(f,"刷新",817,14,111);
         Place(f,new Label(),24,62,900,30,"先在桌宠输入 /tools 配对项目 代号，然后刷新。只批准与气泡中核对码、角色范围和项目代号一致的请求。");
@@ -116,7 +125,7 @@ internal static partial class App {
             restrict.Enabled=!busy;root.Enabled=restrict.Checked&&!busy;
             allow.Enabled=dismiss.Enabled=!busy&&Selection(pending)!=null;
             var row=Selection(grants);
-            revoke.Enabled=mail.Enabled=!busy&&row!=null;
+            diagnose.Enabled=revoke.Enabled=mail.Enabled=!busy&&row!=null;
             connect.Enabled=!busy&&row!=null&&row.paired;
             watch.Enabled=!busy&&row!=null&&(row.mode=="in"||row.mode=="both");
         };
@@ -132,6 +141,13 @@ internal static partial class App {
             output.Text="/tools 后台监听 "+row.name;
             output.SelectAll();output.Focus();
             status.Text="仅提示待取数量。请核对 /tools 当前范围 为 "+row.scope+" 后再复制指令。";
+        };
+        diagnose.Click+=(o,e)=>{
+            var row=Selection(grants);
+            if(row==null||busy)return;
+            output.Clear();
+            using(var dialog=ActivityForm(row,confirm))dialog.ShowDialog(f);
+            refresh.PerformClick();
         };
         mail.Click+=(o,e)=>{
             var row=Selection(grants);

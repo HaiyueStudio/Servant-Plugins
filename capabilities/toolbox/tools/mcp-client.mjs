@@ -19,10 +19,16 @@ async function tool(name, args) {
   const result = await client.callTool({name, arguments: args});
   return JSON.parse(result.content[0].text);
 }
+async function probe(bound){
+  const {check, checkUntil, ...permissions} = await tool('servant_probe', {});
+  assert.deepEqual(permissions,{ok:true,rootChecked:bound,canSend:true,canFetch:true});
+  assert.match(check,/^P-[0-9A-F]{10}$/);
+  assert.ok(Math.abs(checkUntil - Date.now()/1000 - 120)<3);
+}
 try {
   await client.connect(transport);
   const {tools} = await client.listTools();
-  assert.deepEqual(tools.map(t => t.name).sort(), ['servant_ack', 'servant_next', 'servant_send', 'servant_status']);
+  assert.deepEqual(tools.map(t => t.name).sort(), ['servant_ack', 'servant_next', 'servant_probe', 'servant_send', 'servant_status']);
   if (process.argv.includes('--bound')) {
     const expected = {uri:'file:///D:/Fixtures/Synthetic%20Studio'};
     const other = {uri:'file:///D:/Fixtures/Other'};
@@ -30,13 +36,18 @@ try {
       roots = candidates;
       await assert.rejects(tool('servant_send', {text:'root mismatch'}));
     }
+    roots=[other];
+    await assert.rejects(tool('servant_probe', {}));
     roots=[expected];
+    await probe(true);
     await tool('servant_send', {text:'bound OK'});
     roots=[other];
     await assert.rejects(tool('servant_next', {}));
-    assert.equal(checks,6);
+    assert.equal(checks,8);
     console.log('PASS MCP SDK workspace checks per operation, switched, empty and ambiguous roots rejected');
   } else {
+    await probe(false);
+    await assert.rejects(tool('servant_probe',{project:'other'}));
     const {message} = await tool('servant_next', {});
     assert.equal(message.body, '来自本机测试宿主');
     assert.equal((await tool('servant_ack', {id: message.id})).ack, true);

@@ -38,7 +38,11 @@ with tempfile.TemporaryDirectory(prefix="servant-mcp-") as tmp:
             return desktop("desktop.request",dict(op="command" if text else "poll",scope=scope,text=text))
         assert "开始监听" in command("监听项目 testing")["notice"]
         call("initialize",{"protocolVersion":"2025-06-18"})
-        assert len(call("tools/list",{})["tools"])==4
+        assert len(call("tools/list",{})["tools"])==5
+        health=tool("servant_probe",{})
+        assert health.pop("check").startswith("P-") and health.pop("checkUntil")>time.time()
+        assert health==dict(ok=True,canSend=True,canFetch=True,rootChecked=False)
+        probe("项目诊断 testing","自检通过")
         tool("servant_send",dict(project="different",text="oops"),True)
         probe("发送项目 testing | alpha-08","等待对端读取")
         first=tool("servant_next",{})["message"]
