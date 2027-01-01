@@ -83,9 +83,14 @@ impl Runner {
     }
 }
 // Identical integration for the live partner, training samples and the release gate.
+const PHASES: u32 = 47;
+const FIT: [u32; 6] = [0, 7, 14, 21, 28, 35];
+pub fn benchmark_split() -> Vec<bool> {
+    (0..PHASES).map(|seed| FIT.contains(&seed)).collect()
+}
 fn landing(lane: usize, seed: u32, p: &Policy) -> f64 {
     let edge = GAPS[lane].0;
-    let mut r = Runner::new(edge - 4. - (seed % 47) as f64 / 47.);
+    let mut r = Runner::new(edge - 4. - (seed % PHASES) as f64 / PHASES as f64);
     for _ in 0..(HZ as usize * 3) {
         r.drive(p, 1, false, true);
         if r.failed || r.jumps > 0 && r.h == 0. {
@@ -111,10 +116,11 @@ pub fn train(p: &Policy, budget: u64) -> Result<Policy> {
     let mut gain = 0;
     let mut spent = 0;
     for i in 0..N {
-        let eval = |candidate: &Policy| -> i32 { (0..6).map(|k| score(i, k * 7, candidate)).sum() };
+        let eval =
+            |candidate: &Policy| -> i32 { FIT.iter().map(|&k| score(i, k, candidate)).sum() };
         let before = eval(p);
         for ticks in 1..=(HZ * JUMP / RISE).ceil() as i32 {
-            spent += 6;
+            spent += FIT.len() as u64;
             ensure!(spent <= budget, "training budget");
             let mut candidate = p.clone();
             candidate[i] = ticks;

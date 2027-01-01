@@ -56,7 +56,7 @@ struct Game {
     paused: bool,
     manual: bool,
     level: usize,
-    history: std::collections::VecDeque<(policy::State, u64, u64, f64)>,
+    history: std::collections::VecDeque<(policy::State, u64, u64, f64, bool)>,
     user_step: bool,
     board: policy::State,
     route: Vec<u8>,
@@ -130,8 +130,13 @@ impl Game {
             if self.history.len() >= 64 {
                 self.history.pop_front();
             }
-            self.history
-                .push_back((self.board.clone(), self.moves, self.samples, self.total));
+            self.history.push_back((
+                self.board.clone(),
+                self.moves,
+                self.samples,
+                self.total,
+                self.user_step,
+            ));
             self.user_step = user;
             self.moves += 1;
             if user {
@@ -140,11 +145,11 @@ impl Game {
             }
             self.board = next;
             self.done = w.won(&self.board);
+            if user {
+                self.replan()
+            }
+            self.elapsed = 0.;
         }
-        if user {
-            self.replan()
-        }
-        self.elapsed = 0.;
         self.hint()
     }
     fn key(&mut self, k: usize) {
@@ -152,11 +157,12 @@ impl Game {
             80 => self.paused = !self.paused,
             113 if !self.route.is_empty() => self.manual = !self.manual,
             90 if !self.done && !self.paused => {
-                if let Some((board, moves, samples, total)) = self.history.pop_back() {
+                if let Some((board, moves, samples, total, user_step)) = self.history.pop_back() {
                     self.board = board;
                     self.moves = moves;
                     self.samples = samples;
                     self.total = total;
+                    self.user_step = user_step;
                     self.manual = true;
                     self.elapsed = 0.;
                     self.replan();
@@ -409,6 +415,13 @@ impl Game {
                 let mut info = json!({"games":[{"id":ID,"name":NAME,"aliases":[ID],"controls":RULES,"modes":false,"adaptive":false,"tactical":false}],"help":RULES});
                 if p["cooperation_api"] == 1 {
                     info["cooperation_api"] = json!(1);
+                }
+                // Bit i describes seed i. True belongs to the fitting group.
+                if p["benchmark_api"] == 1 {
+                    let cases = policy::benchmark_split();
+                    if cases.len() <= 64 {
+                        info["benchmark_fit"] = json!(cases);
+                    }
                 }
                 return Ok(info);
             }

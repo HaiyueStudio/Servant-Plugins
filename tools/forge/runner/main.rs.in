@@ -59,6 +59,7 @@ struct Game {
     gaps: navigation::Course,
     learned: Policy,
     pace: Option<u64>,
+    eligible: bool,
     active: u64,
     total: u64,
     escort: navigation::Escort,
@@ -79,6 +80,7 @@ impl Game {
         self.keys = [false; 256];
         self.escort = Default::default();
         self.racers = [Runner::new(3.), Runner::new(4.)];
+        self.eligible = self.seed == 0;
         self.total = 0;
         self.active = 0;
         self.elapsed = 0.;
@@ -123,6 +125,7 @@ impl Game {
         match key {
             80 => self.paused = !self.paused,
             113 => {
+                self.eligible = false;
                 self.manual = !self.manual;
                 self.escort = Default::default();
             }
@@ -158,9 +161,9 @@ impl Game {
         while self.elapsed >= 1. / HZ && !self.done {
             self.elapsed -= 1. / HZ;
             let k = &self.keys;
-            if !self.manual && (self.total > 0 || k[68] || k[65]) {
+            if self.eligible && !self.racers[0].arrived && (self.total > 0 || k[68] != k[65]) {
                 self.total += 1;
-                self.active += (k[68] || k[65]) as u64;
+                self.active += (k[68] != k[65]) as u64;
             }
             self.racers[0].drive_on(
                 &self.gaps,
@@ -402,6 +405,13 @@ impl Game {
                 if p["cooperation_api"] == 1 {
                     info["cooperation_api"] = json!(1);
                 }
+                // Bit i describes seed i. True belongs to the fitting group.
+                if p["benchmark_api"] == 1 {
+                    let cases = policy::benchmark_split();
+                    if cases.len() <= 64 {
+                        info["benchmark_fit"] = json!(cases);
+                    }
+                }
                 return Ok(info);
             }
             "train" => {
@@ -471,7 +481,7 @@ impl Game {
             "phase":phase,"playing":phase=="playing","training":false,"ended":phase=="ended",
             "cooperation":{"pace":self.active*100/self.total.max(1),"samples":self.total/30,"won":self.racers.iter().all(|x|x.arrived)},
             "done":phase=="ended","seeded":false,"notice":(self.done||matches!(op,"scene"|"start")).then_some(&self.text)});
-        if !self.feedback || !self.done {
+        if !self.feedback || !self.done || !self.eligible {
             snapshot.as_object_mut().unwrap().remove("cooperation");
         }
         Ok(snapshot)
@@ -496,6 +506,7 @@ fn main() -> Result<()> {
         gaps: GAPS,
         learned: vec![],
         pace: None,
+        eligible: false,
         active: 0,
         total: 0,
         escort: Default::default(),

@@ -1,4 +1,5 @@
 //! Sandboxed third-party game drivers. Only versioned, bounded policy data crosses sessions.
+mod validation;
 use crate::{
     adapters,
     bridge::Process,
@@ -10,10 +11,35 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::sync::{Arc, atomic::AtomicBool};
+use validation::{Paired, Split};
+/// Travels only on the internal reply channel. No plugin may supply its own
+/// grant or choose a storage scope. Commit only after the session accepts it.
+pub struct Feedback {
+    game: String,
+    version: String,
+    grant: Vec<u8>,
+    data: Value,
+}
+impl Feedback {
+    pub fn commit(self, m: &Memory) -> Result<()> {
+        record(m, &self.game, &self.version, &self.grant, &self.data)
+    }
+
+    #[cfg(test)]
+    pub fn fixture(m: &Memory) -> Result<Self> {
+        Ok(Self {
+            game: "fixture".into(),
+            version: "1".into(),
+            grant: prior(m, "fixture", "1")?.unwrap().0,
+            data: json!({"won":true,"samples":5,"pace":72}),
+        })
+    }
+}
 pub struct Driver {
     _package: Package,
     rpc: Process,
     policy: Value,
+    split: Option<Split>,
     game: String,
     actor: String,
     grant: Option<Vec<u8>>,
@@ -28,7 +54,12 @@ fn db() -> Result<Connection> {
         id INTEGER PRIMARY KEY,actor TEXT,driver TEXT,version TEXT,
         baseline TEXT,candidate TEXT,before INTEGER,after INTEGER,
         control INTEGER,held INTEGER,status TEXT,created DEFAULT CURRENT_TIMESTAMP);
-        CREATE INDEX IF NOT EXISTS trial_scope ON driver_trials(actor,driver,version,id)",
+        CREATE INDEX IF NOT EXISTS trial_scope ON driver_trials(actor,driver,version,id);
+        CREATE TABLE IF NOT EXISTS driver_evidence(
+        trial INTEGER PRIMARY KEY REFERENCES driver_trials(id) ON DELETE CASCADE,
+        exhaustive INTEGER NOT NULL, fit_n INTEGER NOT NULL, fit_wins INTEGER NOT NULL,
+        fit_losses INTEGER NOT NULL, held_n INTEGER NOT NULL, held_wins INTEGER NOT NULL,
+        held_losses INTEGER NOT NULL)",
     )?;
     Ok(db)
 }
@@ -46,7 +77,17 @@ impl Driver {
         let pkg = Package::inspect(&dir)?;
         ensure!(!pkg.pinned && !pkg.generated && !pkg.policy && pkg.id == id);
         let mut rpc = pkg.start(stop, training)?;
-        let mut response = rpc.call(json!({"op":"catalog","cooperation_api":1}))?;
+        let mut request = json!({"op":"catalog","cooperation_api":1});
+        if training {
+            request["benchmark_api"] = json!(1);
+        }
+        let mut response = rpc.call(request)?;
+        let split = response
+            .as_object_mut()
+            .and_then(|o| o.remove("benchmark_fit"))
+            .as_ref()
+            .map(Split::parse)
+            .transpose()?;
         let feedback = response
             .as_object_mut()
             .and_then(|o| o.remove("cooperation_api"))
@@ -75,6 +116,7 @@ impl Driver {
             _package: pkg,
             rpc,
             policy,
+            split,
             game: game.into(),
             actor: actor.into(),
             grant: None,
@@ -85,7 +127,7 @@ impl Driver {
     pub fn pid(&self) -> u32 {
         self.rpc.pid()
     }
-    pub fn request(&mut self, mut p: Value) -> Result<Snapshot> {
+    pub fn request(&mut self, mut p: Value) -> Result<(Snapshot, Option<Feedback>)> {
         ensure!(
             matches!(
                 p["op"].as_str(),
@@ -101,6 +143,8 @@ impl Driver {
         });
         if p["op"] == "start" {
             ensure!(p["game"] == self.game);
+            self.grant = None;
+            self.recorded = 0;
             p["parameters"] = self.policy.clone();
             if self.feedback {
                 p["cooperation_api"] = json!(1);
@@ -119,24 +163,28 @@ impl Driver {
         let outcome = raw.as_object_mut().and_then(|o| o.remove("cooperation"));
         let mut s: Snapshot = serde_json::from_value(raw)?;
         ensure!(s.stats.is_none() && s.lease.is_none() && !s.training);
-        if s.ended
+        let feedback = if s.ended
+            && s.open
+            && !s.playing
+            && s.phase == "ended"
             && s.done
             && s.round > self.recorded
             && let (Some(grant), Some(data)) = (&self.grant, outcome)
         {
             self.recorded = s.round;
-            record(
-                &crate::memory::Memory::local(&self.actor)?,
-                &self.game,
-                &self._package.version,
-                grant,
-                &data,
-            )?;
-        }
+            Some(Feedback {
+                game: self.game.clone(),
+                version: self._package.version.clone(),
+                grant: grant.clone(),
+                data,
+            })
+        } else {
+            None
+        };
         s.target = None;
         s.callout = None;
         s.lesson = None;
-        Ok(s)
+        Ok((s, feedback))
     }
 }
 fn scores(d: &mut Driver, p: &Value, seeds: &[String]) -> Result<Vec<i64>> {
@@ -154,22 +202,15 @@ fn scores(d: &mut Driver, p: &Value, seeds: &[String]) -> Result<Vec<i64>> {
         })
         .collect()
 }
-fn compare(d: &mut Driver, proposal: &Value) -> Result<(i64, i64, usize)> {
-    let seeds: Vec<_> = (0..24)
-        .map(|_| crate::bridge::token())
-        .collect::<Result<_>>()?;
+fn compare(d: &mut Driver, proposal: &Value, seeds: &[String]) -> Result<Paired> {
     let base = d.policy.clone();
-    let a = scores(d, &base, &seeds)?;
-    let b = scores(d, proposal, &seeds)?;
+    let a = scores(d, &base, seeds)?;
+    let b = scores(d, proposal, seeds)?;
     ensure!(
-        a == scores(d, &base, &seeds)? && b == scores(d, proposal, &seeds)?,
+        a == scores(d, &base, seeds)? && b == scores(d, proposal, seeds)?,
         "逐局成绩无法复现"
     );
-    Ok((
-        a.iter().sum(),
-        b.iter().sum(),
-        a.iter().zip(&b).filter(|(x, y)| x > y).count(),
-    ))
+    Ok(Paired::new(&a, &b))
 }
 pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
     let mut d = Driver::connect(&g.id, actor, Arc::default(), true)?;
@@ -195,14 +236,13 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
             valid_policy(&proposed) || (rollback && proposed.is_null()),
             "策略参数越界"
         );
-        let (before, after, loss) = compare(&mut d, &proposed)?;
-        let (control, held, regressed) = compare(&mut d, &proposed)?;
-        let accept = rollback
-            || (after > before
-                && held > control
-                && loss <= 6
-                && regressed <= 6
-                && proposed != d.policy);
+        let [fit_seeds, held_seeds] = validation::groups(d.split.as_ref())?;
+        let exhaustive = d.split.is_some();
+        let fit = compare(&mut d, &proposed, &fit_seeds)?;
+        let test = compare(&mut d, &proposed, &held_seeds)?;
+        let (before, after, control, held) = (fit.before, fit.after, test.before, test.after);
+        let accept =
+            rollback || (proposed != d.policy && fit.passes(exhaustive) && test.passes(exhaustive));
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let current: Option<String> = tx
             .query_row(
@@ -232,6 +272,8 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
         };
         tx.execute("INSERT INTO driver_trials(actor,driver,version,baseline,candidate,before,after,control,held,status) VALUES(?,?,?,?,?,?,?,?,?,?)",
             params![actor,id,version,d.policy.to_string(),proposed.to_string(),before,after,control,held,status])?;
+        tx.execute("INSERT INTO driver_evidence(trial,exhaustive,fit_n,fit_wins,fit_losses,held_n,held_wins,held_losses)
+            VALUES(?,?,?,?,?,?,?,?)",params![tx.last_insert_rowid(),exhaustive,fit.total,fit.gains,fit.losses,test.total,test.gains,test.losses])?;
         if accept {
             tx.execute(
                 "INSERT OR REPLACE INTO skills VALUES(?,?,?,?)",
@@ -247,7 +289,8 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
             "保留原策略"
         };
         report.push(format!(
-            "24 局对照 {before} → {after}，留出 {control} → {held} · {outcome}"
+            "{} 局对照 {before} → {after}，{} 局留出 {control} → {held}，提升 {} 局、退步 {} 局 · {outcome}",
+            fit.total,test.total,fit.gains+test.gains,fit.losses+test.losses
         ));
         if !accept {
             break;
@@ -266,7 +309,16 @@ fn prior(m: &Memory, game: &str, version: &str) -> Result<Option<(Vec<u8>, Optio
         "INSERT OR IGNORE INTO pace_grant SELECT scope,randomblob(16) FROM play_opt WHERE scope=?",
         [&m.scope],
     )?;
-    Ok(m.db.query_row("SELECT grant_id, CASE WHEN d.rounds>=2 THEN d.pace END FROM pace_grant g LEFT JOIN driver_pace d ON g.scope=d.scope AND driver=? AND version=? WHERE g.scope=?",params![game,version,m.scope],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
+    use crate::rhythm::{PACE_MIN_ROUNDS, PACE_MIN_TREND};
+    Ok(m.db
+        .query_row(
+            "SELECT grant_id, CASE WHEN d.rounds>=? AND d.success>=? AND d.pace BETWEEN 0 AND 100
+         THEN d.pace END FROM pace_grant g LEFT JOIN driver_pace d ON g.scope=d.scope AND driver=?
+         AND version=? WHERE g.scope=?",
+            params![PACE_MIN_ROUNDS, PACE_MIN_TREND, game, version, m.scope],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
 }
 fn record(m: &Memory, game: &str, version: &str, grant: &[u8], v: &Value) -> Result<()> {
     let (Some(pace @ 0..=100), Some(3..=100000), Some(won)) = (
@@ -278,8 +330,11 @@ fn record(m: &Memory, game: &str, version: &str, grant: &[u8], v: &Value) -> Res
     };
     m.db.execute("INSERT INTO driver_pace SELECT scope,?,?,1,?,? FROM pace_grant WHERE scope=? AND grant_id=?
         ON CONFLICT(scope,driver,version) DO UPDATE SET rounds=rounds+1,
-        pace=(pace*3+excluded.pace+2)/4,success=(success*3+excluded.success+2)/4",
-        params![game,version,pace,100*(won as i64),m.scope,grant])?;
+        pace=CASE WHEN excluded.success=0 THEN pace
+                  WHEN success=0 THEN excluded.pace
+                  ELSE (pace*3+excluded.pace+2)/4 END,
+        success=(success*3+excluded.success+2)/4",
+        params![game,version,if won { pace } else { 50 },100*(won as i64),m.scope,grant])?;
     Ok(())
 }
 #[test]
@@ -303,7 +358,8 @@ fn scoped_feedback() -> Result<()> {
     add(100)?;
     assert_eq!(prior(&m, "g", "1")?.unwrap().1, Some(40));
     assert_eq!(prior(&m, "g", "2")?.unwrap().1, None);
-    m.play_command("关闭陪玩学习")?;
+    let off = m.play_command("关闭陪玩学习")?;
+    assert!(off.contains("已停用") && !off.contains("可用于新局"));
     m.play_command("开启陪玩学习")?;
     add(100)?;
     assert_eq!(prior(&m, "g", "1")?.unwrap().1, Some(40));
@@ -348,5 +404,35 @@ fn pace_follows_actor_and_project_even_when_appearances_are_shared() -> Result<(
     memory.play_command("忘记陪玩习惯")?;
     memory.scope = "maple/studio".into();
     assert_eq!(prior(&memory, game, revision)?.unwrap().1, Some(74));
+    Ok(())
+}
+
+#[test]
+fn stop_using_pace_when_outcomes_decline() -> Result<()> {
+    let m = Memory::open(std::path::Path::new(":memory:"), "whale/project")?;
+    m.play_command("开启陪玩学习")?;
+    let key = prior(&m, "runner", "2")?.unwrap().0;
+    let report = |pace: i64, won: bool| -> Result<Option<i64>> {
+        record(
+            &m,
+            "runner",
+            "2",
+            &key,
+            &json!({"pace":pace,"samples":6,"won":won}),
+        )?;
+        Ok(prior(&m, "runner", "2")?.unwrap().1)
+    };
+    assert_eq!(report(23, true)?, None);
+    assert_eq!(report(23, true)?, Some(23));
+    assert_eq!(report(100, false)?, Some(23));
+    assert_eq!(report(100, false)?, None);
+    assert!(m.play_command("陪玩习惯")?.contains("恢复默认"));
+    assert_eq!(report(23, true)?, Some(23));
+    assert_eq!(report(95, true)?, Some(41));
+    for _ in 0..12 {
+        report(95, true)?;
+    }
+    assert!(prior(&m, "runner", "2")?.unwrap().1.unwrap() >= 90);
+    assert!(m.play_command("陪玩习惯")?.contains("可用于新局"));
     Ok(())
 }

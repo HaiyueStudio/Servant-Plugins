@@ -1,6 +1,9 @@
 #requires -Version 7.4
-param([string]$HostExe="$PSScriptRoot/../../Servant/dist/HaiyuePet.exe",[switch]$Online,[string]$Tag,[switch]$ExistingPlay)
+param([string]$HostExe="$PSScriptRoot/../../Servant/dist/HaiyuePet.exe",[switch]$Online,[string]$Tag,[switch]$ExistingPlay,[switch]$Learning)
 $ErrorActionPreference='Stop'
+if ($Online -and $Learning) {throw 'Learning checks use local P08 fixtures only'}
+$extra=@()
+if ($Learning) {$extra+='--learning'}
 $tools=(Resolve-Path "$PSScriptRoot/../capabilities/game-companion/tools").Path
 $work=Join-Path ([IO.Path]::GetTempPath()) ('servant-online-'+[guid]::NewGuid().ToString('N'))
 $old=@($env:LOCALAPPDATA,$env:WEBVIEW2_USER_DATA_FOLDER)
@@ -20,7 +23,7 @@ try {
     $env:LOCALAPPDATA=$work
     $env:WEBVIEW2_USER_DATA_FOLDER="$work/webview"
     Copy-Item -LiteralPath $HostExe -Destination $exe
-    $label='p07-local'
+    $label=if ($Learning){'p08-learning'}else{'p07-local'}
     if ($Online) {
         $label='p07-online'
         if($ExistingPlay){
@@ -50,7 +53,7 @@ try {
     Probe '陪我玩大肥鱼' 'controller' -Game
     $assist=@()
     if(!$Online -and [version]($catalog.plugins|Where-Object id -eq 'game.dafeiyu').version -ge [version]'1.1.0'){$assist=@('--assist')}
-    & python -X utf8 tools/check-grid.py $active.executable "evidence/$label" @assist
+    & python -X utf8 tools/check-grid.py $active.executable "evidence/$label" @assist @extra
     if($LASTEXITCODE){throw 'Grid learning failed'}
     & node tools/check-grid.mjs $label
     if($LASTEXITCODE){throw 'Original puzzle replay failed'}
@@ -58,7 +61,7 @@ try {
     Probe '安装游戏 whale-maker'  'Install whale-maker .* OK'
     & "$live/adapters.ps1" Verify
     Probe '陪我玩鲸屿制造' 'controller' -Game
-    & python -X utf8 tools/check-runner.py $active.executable "evidence/$label" --explore
+    & python -X utf8 tools/check-runner.py $active.executable "evidence/$label" --explore @extra
     if ($LASTEXITCODE) {throw 'Trial ledger, game or isolation failed'}
     & ./tools/collect.ps1
     if($LASTEXITCODE){throw 'Trace failed'}

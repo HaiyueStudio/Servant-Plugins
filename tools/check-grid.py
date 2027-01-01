@@ -52,6 +52,9 @@ assert '已采用' in command('训练游戏 大肥鱼')
 assert '已回退' in command('回退训练 大肥鱼')
 assert '已采用' in command('自迭代游戏 大肥鱼')
 assert '保留原策略' in command('自迭代游戏 大肥鱼')
+if '--learning' in sys.argv:
+    from learning_evidence import check
+    check(actor, 'dafeiyu', 15, 10)
 assert '开启' in command('开启陪玩学习')
 for run in range(2):
     s,msg=launch()
@@ -99,7 +102,10 @@ command('关闭陪玩学习')
 s,msg=launch()
 try:assert '默认' in msg
 finally:s.close()
-command('忘记陪玩习惯')
-assert 'dafeiyu' not in command('陪玩习惯')
+if '--retain-fixture' in sys.argv:
+    assert '2 局' in command('开启陪玩学习')
+else:
+    command('忘记陪玩习惯')
+    assert 'dafeiyu' not in command('陪玩习惯')
 (out/'routes.json').write_text(json.dumps(paths))
-print('PASS takeover, replan, partner win, persistence, isolation, revoke, forget')
+print('PASS takeover, replan, partner win, persistence, isolation, revoke', 'retained fixture' if '--retain-fixture' in sys.argv else 'forget')

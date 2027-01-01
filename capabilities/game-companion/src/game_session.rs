@@ -29,9 +29,10 @@ pub struct Display {
     pub callout: Option<String>,
     pub lesson: Option<String>,
 }
+type GameReply = (u32, Snapshot, Option<crate::drivers::Feedback>);
 struct Link {
     tx: mpsc::SyncSender<Value>,
-    rx: mpsc::Receiver<Result<(u32, Snapshot)>>,
+    rx: mpsc::Receiver<Result<GameReply>>,
     cancel: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -56,8 +57,8 @@ impl Link {
                             if stop.load(Ordering::Acquire) {
                                 break;
                             }
-                            let reply = d.request(p)?;
-                            if send.send(Ok((d.pid(), reply))).is_err() {
+                            let (reply, feedback) = d.request(p)?;
+                            if send.send(Ok((d.pid(), reply, feedback))).is_err() {
                                 break;
                             }
                         }
@@ -70,7 +71,7 @@ impl Link {
                                 break;
                             }
                             let data = client.request(p)?;
-                            if send.send(Ok((client.pid(), data))).is_err() {
+                            if send.send(Ok((client.pid(), data, None))).is_err() {
                                 break;
                             }
                         }
@@ -83,7 +84,7 @@ impl Link {
                         }
                         let reply = client.call(p)?;
                         let data: Snapshot = serde_json::from_value(reply)?;
-                        if send.send(Ok((client.pid(), data))).is_err() {
+                        if send.send(Ok((client.pid(), data, None))).is_err() {
                             break;
                         }
                     }
@@ -335,7 +336,7 @@ impl Tools {
         }
         let mut notice = None;
         if self.busy {
-            let (pid, mut s) = match self.link.as_ref().unwrap().rx.try_recv() {
+            let (pid, mut s, feedback) = match self.link.as_ref().unwrap().rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => return Ok(None),
                 Err(_) => bail!("陪玩已断开"),
                 Ok(v) => v?,
@@ -363,6 +364,12 @@ impl Tools {
                     self.winner = Some(w);
                     self.celebrated = s.round;
                 }
+            }
+            if !self.closing
+                && let (Some(m), Some(feedback)) = (db, feedback)
+                && m.scope == self.actor
+            {
+                feedback.commit(m)?;
             }
             if s.seeded {
                 self.seeded = true;
@@ -795,6 +802,52 @@ impl Tools {
 mod tests {
     use super::*;
     use crate::{arcade::TANK, rhythm::Rhythm};
+    #[test]
+    fn only_a_valid_live_session_can_persist_feedback() -> Result<()> {
+        let db = Memory::open(":memory:".as_ref(), "whale/A")?;
+        db.play_command("开启陪玩学习")?;
+        let deliver =
+            |session: &str, seq: u64, closing: bool, actor: &str| -> Result<Option<String>> {
+                let (tx, _pending) = mpsc::sync_channel(1);
+                let (send, rx) = mpsc::sync_channel(1);
+                let mut t = Tools::default();
+                t.actor = actor.into();
+                t.session = "live".into();
+                t.busy = true;
+                t.closing = closing;
+                t.link = Some(Link {
+                    tx,
+                    rx,
+                    cancel: Arc::default(),
+                    thread: Some(std::thread::spawn(|| {})),
+                });
+                let scene = Snapshot {
+                    session: session.into(),
+                    seq,
+                    round: 1,
+                    ended: true,
+                    done: true,
+                    open: true,
+                    phase: "ended".into(),
+                    ..Snapshot::default()
+                };
+                send.send(Ok((
+                    42,
+                    scene,
+                    Some(crate::drivers::Feedback::fixture(&db)?),
+                )))
+                .unwrap();
+                t.tick(Some(&db))
+            };
+        assert!(deliver("old", 1, false, "whale/A").is_err());
+        assert!(deliver("live", 0, false, "whale/A").is_err());
+        deliver("live", 1, true, "whale/A")?;
+        deliver("live", 1, false, "maple/A")?;
+        assert!(!db.play_command("陪玩习惯")?.contains("fixture"));
+        deliver("live", 1, false, "whale/A")?;
+        assert!(db.play_command("陪玩习惯")?.contains("fixture v1 · 1 局"));
+        Ok(())
+    }
     #[test]
     fn lease_cannot_cross_project_actor_or_reenable() -> Result<()> {
         let db = Memory::open(":memory:".as_ref(), "whale/A")?;

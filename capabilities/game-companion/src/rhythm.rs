@@ -6,6 +6,8 @@ use crate::{
 };
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
+pub const PACE_MIN_ROUNDS: i64 = 2;
+pub const PACE_MIN_TREND: i64 = 60;
 pub const SCHEMA:&str="CREATE TABLE IF NOT EXISTS play_opt(scope TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS play_share(scope TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS driver_pace(scope TEXT,driver TEXT,version TEXT,rounds INTEGER,pace INTEGER,success INTEGER,PRIMARY KEY(scope,driver,version));
@@ -95,7 +97,8 @@ impl Memory {
             }
             _ => {}
         }
-        let mut text = if self.learns_play()? {
+        let enabled = self.learns_play()?;
+        let mut text = if enabled {
             "跨局学习已开启，从新开游戏起更新。"
         } else {
             "跨局学习已关闭，单局内仍可调整。"
@@ -103,15 +106,25 @@ impl Memory {
         if cmd == "关闭陪玩学习" {
             text = "跨局学习已关闭，保留已有偏好。";
         }
-        let mut stmt=self.db.prepare("SELECT driver,rounds,pace,success FROM driver_pace WHERE scope=? ORDER BY rowid DESC LIMIT 5")?;
+        let mut stmt=self.db.prepare("SELECT driver,rounds,pace,success,version FROM driver_pace WHERE scope=? ORDER BY rowid DESC LIMIT 5")?;
         let mut summary = String::new();
         for r in stmt.query_map([&self.scope], |row| {
+            let rounds = row.get::<_, i64>(1)?;
+            let trend = row.get::<_, i64>(3)?;
+            let state = if !enabled {
+                "已停用"
+            } else if rounds < PACE_MIN_ROUNDS {
+                "观察中"
+            } else if trend < PACE_MIN_TREND {
+                "恢复默认"
+            } else {
+                "可用于新局"
+            };
             Ok(format!(
-                "\n{} · {} 局 · 节奏 {} · 成功趋势 {}%",
+                "\n{} v{} · {rounds} 局 · 节奏 {} · 成功趋势 {trend}% · {state}",
                 row.get::<_, String>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?
+                row.get::<_, String>(4)?,
+                row.get::<_, i64>(2)?
             ))
         })? {
             summary.push_str(&r?);

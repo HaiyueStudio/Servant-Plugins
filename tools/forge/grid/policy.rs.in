@@ -191,6 +191,13 @@ fn evaluate(i: usize, prefix: usize, p: &Policy) -> i32 {
             })
     })
 }
+const FIT_ROOMS: usize = ROOMS.len() - 2;
+pub fn benchmark_split() -> Vec<bool> {
+    // Keep every start variant of a room on the same side of the split.
+    (0..ROOMS.len() * 5)
+        .map(|i| i % ROOMS.len() < FIT_ROOMS)
+        .collect()
+}
 pub fn episode(seed: u32, p: &Policy) -> i32 {
     let i = seed as usize % ROOMS.len();
     evaluate(i, (seed as usize / ROOMS.len()) % 5, p)
@@ -198,7 +205,7 @@ pub fn episode(seed: u32, p: &Policy) -> i32 {
 pub fn train(p: &Policy, budget: u64) -> Result<Policy> {
     validate(p)?;
     ensure!(budget >= 8 * ROOMS.len() as u64);
-    let quality = |v: &Policy| (0..ROOMS.len() - 2).map(|i| score(i, v)).sum::<i32>();
+    let quality = |v: &Policy| (0..FIT_ROOMS).map(|i| score(i, v)).sum::<i32>();
     let mut best = p.clone();
     for a in 0..8 {
         let v = vec![a & 1, (a >> 1) & 1, (a >> 2) & 1];

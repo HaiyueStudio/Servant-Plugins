@@ -11,20 +11,22 @@ actor='whale/fixture'
 def request(cmd):
     s=Session(actor,exe)
     try:
-        message=s.call(cmd+' 鲸屿制造')['notice']
+        message=s.call(cmd+' 鲸屿制造' if '游戏' in cmd or cmd=='回退训练' else cmd)['notice']
         print(message,flush=True)
         return message
     finally:s.close()
 
-def launch(scope,trained):
+def launch(scope,trained,pace=None):
     s=Session(scope,exe)
     s.call('陪我玩鲸屿制造')
     msg=s.wait('已载入训练策略' if trained else '基础策略')
     print(scope,msg,flush=True)
     assert '触旗 47 帧' in msg
+    if '--learning' in sys.argv:
+        assert ('节奏' not in msg if pace is None else f'节奏 {pace}' in msg), msg
     return s,[int(x) for x in re.search(r'跳跃 (\d+) / (\d+) / (\d+) 帧',msg).groups()]
 
-def play(s):
+def play(s,mode='explore'):
     user=win.windll.user32
     user.FindWindowW.restype=win.c_void_p
     hwnd=win.c_void_p(user.FindWindowW('Servant-whale-maker',None))
@@ -39,7 +41,18 @@ def play(s):
         user.GetWindowThreadProcessId(hwnd,win.byref(owner))
         assert owner.value==pid.value and s.child.poll() is None
         assert user.PostMessageW(hwnd,0x100 if down else 0x101,vk,0)
-    if '--explore' in sys.argv:
+    if mode in ('fall','manual'):
+        if mode=='manual':
+            for _ in range(2):
+                send(113,True)
+                send(113,False)
+        send(68,True)
+        try:
+            print('PASS controlled miss',mode,s.wait('落水'),flush=True)
+        finally:
+            send(68,False)
+        return
+    if mode=='explore' and '--explore' in sys.argv:
         results={}
         for seed in range(1,65):
             send(78,True)
@@ -88,6 +101,10 @@ for scope in ['maple/fixture','whale/other']:
     s,untouched=launch(scope,False)
     s.close()
     assert untouched==baseline
+if '--learning' in sys.argv:
+    from learning_evidence import check
+    check(actor, 'whale-maker', 6, 41)
+    assert '开启' in request('开启陪玩学习')
 s,trained=launch(actor,True)
 try:
     assert trained!=baseline
@@ -98,3 +115,28 @@ try:
     (out/'policy.json').write_text(json.dumps(dict(baseline=baseline,trained=trained,trials=rows),indent=2))
     play(s)
 finally:s.close()
+
+if '--learning' in sys.argv:
+    def attempt(mode, pace):
+        s,_=launch(actor,True,pace)
+        try:
+            play(s,mode)
+        finally:
+            s.close()
+        return request('陪玩习惯')
+
+    assert '1 局' in request('陪玩习惯')
+    assert '2 局' in attempt('win',None)
+    assert '2 局' in attempt('manual',100)
+    assert '3 局' in attempt('fall',100)
+    declined=attempt('fall',100)
+    assert '4 局' in declined and '恢复默认' in declined and '56%' in declined
+    recovered=attempt('win',None)
+    assert '5 局' in recovered and '可用于新局' in recovered and '67%' in recovered
+    s,_=launch(actor,True,100)
+    s.close()
+    request('忘记陪玩习惯')
+    assert 'whale-maker' not in request('陪玩习惯')
+    s,_=launch(actor,True)
+    s.close()
+    print('PASS cooperation learning, manual override, fallback, recovery and erasure')

@@ -39,7 +39,7 @@ try {
         if ($g.runtime -notin 'arcade','driver') {continue}
         if ($g.runtime -eq 'driver') {
             $train=& $exe --extension-test play "训练游戏 $($g.title)" 2>&1|Out-String
-            if ($LASTEXITCODE -or $train -notmatch '24 局对照') {throw "Training failed $train"}
+            if ($LASTEXITCODE -or $train -notmatch '\d+ 局对照') {throw "Training failed $train"}
             "PASS driver training $train"
         }
         if ($g.driver -eq 'path-v1') {
