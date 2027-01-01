@@ -30,7 +30,7 @@ internal static partial class App {
         }
     }
     static Draft Prepare(string op,string title,string body){
-        if(!new[]{"document","weekly","minutes","sheet","budget"}.Contains(op))throw new InvalidDataException("未知操作");
+        if(!new[]{"document","weekly","minutes","sheet","budget","columnchart","linechart"}.Contains(op))throw new InvalidDataException("未知操作");
         title=title.Trim();
         body=body.Replace("\r\n","\n").Replace('\r','\n').Trim(' ','\n');
         if(title.Length==0||title.Length>128||title.Any(Char.IsControl)||String.IsNullOrWhiteSpace(body))
@@ -40,6 +40,7 @@ internal static partial class App {
         System.Xml.XmlConvert.VerifyXmlChars(body);
         var draft=new Draft{Title=title};
         if(op=="sheet"||op=="budget")draft.Grid=DataTableFor(body,op=="budget");
+        else if(op=="columnchart"||op=="linechart")draft.Grid=DataTableFor(body,false,op);
         else draft.Paragraphs=Outline(op,title,body);
         return draft;
     }
@@ -58,6 +59,12 @@ internal static partial class App {
             }
         });
     }
+    static string SaveChart(Draft draft,string scope){
+        string path=WriteDraft(draft,scope);
+        ReplyData=new {path=path,format="xlsx",bytes=new FileInfo(path).Length,
+            chart=draft.Grid.Chart,series=draft.Grid.Rows[0].Length-1,categories=draft.Grid.DataRows};
+        return ChartSummary(draft.Grid)+"\n已生成 "+path;
+    }
     static string Perform(string op,string arg,string scope){
         if(op=="review")return ReviewFile(arg,scope);
         if(op=="extract")return ExtractFile(arg,scope);
@@ -65,6 +72,7 @@ internal static partial class App {
         var pieces=arg.Split(new[]{'|','｜'},2);
         if(pieces.Length!=2)throw new InvalidDataException("请用 标题 | 内容");
         var draft=Prepare(op,pieces[0],pieces[1]);
+        if(draft.Grid!=null&&draft.Grid.Chart!=null)return SaveChart(draft,scope);
         string path=WriteDraft(draft,scope);
         return (op=="budget"?draft.Summary+"\n":"")+"已生成 "+path;
     }

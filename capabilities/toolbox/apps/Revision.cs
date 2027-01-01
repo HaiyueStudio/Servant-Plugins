@@ -123,6 +123,8 @@ internal static partial class App {
     }
     static void UpdateSheet(Dictionary<string,byte[]> parts,XElement sheet,Revision plan){
         var book=XmlPart(parts["xl/workbook.xml"]);
+        if(sheet.Descendants(X+"drawing").Any()||parts.Keys.Any(k=>k.StartsWith("xl/charts/",StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("暂不修改带图表或绘图的工作表，请在 Excel 内编辑，以便同步更新图表。");
         var pages=book.Descendants(X+"sheet").ToList();
         if(book.Name!=X+"workbook"||sheet.Name!=X+"worksheet"||
            book.Descendants(X+"definedName").Any(n=>(string)n.Attribute("name")!="_xlnm._FilterDatabase")||

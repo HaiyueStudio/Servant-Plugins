@@ -66,6 +66,8 @@ internal static partial class App {
         string name=new string(title.Where(c=>!":\\/?*[]'".Contains(c)&&!Char.IsControl(c)).Take(31).ToArray()).Trim();
         if(name.Length>0&&Char.IsHighSurrogate(name.Last()))name=name.Substring(0,name.Length-1);
         if(name.Length==0||String.Equals(name,"History",StringComparison.OrdinalIgnoreCase))name="数据";
+        // Fixed, non-user-controlled worksheet reference in all chart formulas.
+        if(table.Chart!=null)name="源数据";
         Part(z,"xl/workbook.xml",new XElement(X+"workbook",
             new XElement(X+"sheets",new XElement(X+"sheet",new XAttribute("name",name),new XAttribute("sheetId",1),new XAttribute(R+"id","s1"))),
             new XElement(X+"calcPr",new XAttribute("calcId",191029),new XAttribute("fullCalcOnLoad",1))));
@@ -91,7 +93,8 @@ internal static partial class App {
             new XElement(X+"cols",widths.Select((width,i)=>new XElement(X+"col",new XAttribute("min",i+1),
                 new XAttribute("max",i+1),new XAttribute("width",width),new XAttribute("customWidth",1)))),
             data,new XElement(X+"autoFilter",new XAttribute("ref","A1:"+Address(count-1,1+table.DataRows))),
-            new XElement(X+"pageSetup",new XAttribute("paperSize",9),new XAttribute("orientation",count>5?"landscape":"portrait"),
-                new XAttribute("fitToWidth",1),new XAttribute("fitToHeight",0))));
+            new XElement(X+"pageSetup",new XAttribute("paperSize",9),new XAttribute("orientation",count>5||table.Chart!=null?"landscape":"portrait"),
+                new XAttribute("fitToWidth",1),new XAttribute("fitToHeight",0)),
+            table.Chart==null?null:ChartDrawing(z,types,title,table,name)));
     }
 }

@@ -91,6 +91,22 @@ pub const TOOLS: &[Tool] = &[
     ),
     tool!(
         "Office",
+        "columnchart",
+        ["柱状图"],
+        Draft,
+        "create",
+        "从类别与 1–4 列同单位数值生成 Excel 柱状图"
+    ),
+    tool!(
+        "Office",
+        "linechart",
+        ["折线图"],
+        Draft,
+        "create",
+        "按类别输入顺序生成 Excel 折线图"
+    ),
+    tool!(
+        "Office",
         "budget",
         ["预算", "预算表"],
         Draft,
@@ -307,7 +323,9 @@ pub fn parse(text: &str) -> Result<(&'static Tool, &str)> {
     };
     let arg = match tool.shape {
         Shape::Text => args,
-        _ if matches!(tool.op, "sheet" | "budget") => args.trim_matches([' ', '\r', '\n']),
+        _ if matches!(tool.op, "sheet" | "budget" | "columnchart" | "linechart") => {
+            args.trim_matches([' ', '\r', '\n'])
+        }
         _ => args.trim(),
     };
     if tool.shape == Shape::Ticket {

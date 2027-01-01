@@ -84,6 +84,7 @@ internal static partial class App {
     sealed class Table {
         internal readonly List<Entry[]> Rows=new List<Entry[]>();
         internal bool Budget;
+        internal string Chart;
         internal int DataRows{get{return Rows.Count-(Budget?2:1);}}
         internal string Summary{
             get{return String.Format("{0} 行数据 · {1} 列",DataRows,Rows[0].Length)+
@@ -118,7 +119,7 @@ internal static partial class App {
         throw new InvalidDataException(address+" 需要有效数字，最多 15 位，编号请用[文本]列。");
     }
     static string Address(int col,int row){return ((char)('A'+col)).ToString()+row.ToString(Invariant);}
-    static Table DataTableFor(string body,bool budget){
+    static Table DataTableFor(string body,bool budget,string chart=null){
         var source=ReadGrid(body);
         var header=source[0];
         var formats=new FormatKind[header.Length];
@@ -141,6 +142,10 @@ internal static partial class App {
                     break;
                 }
             }
+        }
+        if(chart!=null){
+            CheckChartLayout(chart,header,formats,source.Count-1);
+            table.Chart=chart;
         }
         table.Rows.Add(header.Select(v=>new Entry(v)).ToArray());
         decimal total=0m;
@@ -165,6 +170,7 @@ internal static partial class App {
             sum[3]=new Entry(total,FormatKind.Yuan,"SUBTOTAL(9,D2:D"+source.Count.ToString(Invariant)+")");
             table.Rows.Add(sum);
         }
+        if(chart!=null)CheckChartRows(table);
         return table;
     }
 }

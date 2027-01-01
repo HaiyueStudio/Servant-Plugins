@@ -41,6 +41,14 @@ try {
             throw "Invalid tool authorization metadata for $operation"
         }
     }
+    foreach($operation in 'office.columnchart','office.linechart'){
+        $entry=@($inventory.tools|Where-Object id -ceq $operation)
+        if($entry.Count -ne 1 -or $entry[0].oneUseTicket -or $entry[0].effect -cne 'create' -or
+            $entry[0].inputSchema.additionalProperties -or
+            ($entry[0].inputSchema.required|Sort-Object|Join-String -Separator ',') -cne 'body,title'){
+            throw "Invalid chart creation metadata for $operation"
+        }
+    }
     "Verified tools $catalogVersion, $($inventory.tools.Count) operations and Office permissions"
     & "$work/tools/tools/register.ps1" Install
     & "$work/play/tools/register.ps1" Install

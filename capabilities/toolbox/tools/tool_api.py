@@ -148,7 +148,7 @@ def integration(root):
     exe = root / 'tools/dist/servant-tools.exe'
     catalog = json.loads(subprocess.check_output([exe, '--tool-catalog']))
     ids = [t['id'] for t in catalog['tools']]
-    assert len(ids) == len(set(ids)) == 19
+    assert len(ids) == len(set(ids)) == 21
     assert all(not t['inputSchema']['additionalProperties'] for t in catalog['tools'])
     assert all(t['oneUseTicket'] for t in catalog['tools'] if t['id'].startswith('window.'))
     assert not any('project' in item for item in ids)
@@ -167,7 +167,7 @@ def integration(root):
         counts = finish(api, job)['data']
         assert (counts['characters'], counts['han'], counts['words'], counts['lines']) == (14,2,1,2), counts
         assert api('poll', job=job)['error']['code'] == 'unknown_job'
-    print('PASS 19 schema entries, least privilege, input rejection, one in-flight job')
+    print('PASS 21 schema entries, least privilege, input rejection, one in-flight job')
     with connect(root, ids) as api:
         assert invoke(api, 'text.unique', text='甲\r\n 甲 \n乙\n\n乙')['text'] == '甲\n乙'
         todo = invoke(api, 'text.tasks', text='- [ ] 复查\n~~~\n- [ ] 示例\n~~~\n- [x] 已做\n2. [ ] 填表')
@@ -182,6 +182,14 @@ def integration(root):
         with ZipFile(sheet) as z:
             assert b'ROUND(' in z.read('xl/worksheets/sheet1.xml')
     print('PASS task extraction to weekly report, typed budget artifact, Unicode and escaped output')
+    for op in ('columnchart', 'linechart'):
+        with connect(root, ['office.'+op]) as api:
+            info = invoke(api, 'office.'+op, title='阶段', body='阶段,目标,完成;首轮,3,2;次轮,4,5;复核,6,6')
+            assert (info['chart'], info['series'], info['categories']) == (op,2,3)
+            with ZipFile(artifact(root, info)) as z:
+                assert '源数据' in z.read('xl/charts/chart1.xml').decode()
+            assert api('call', tool='office.sheet', input=dict(title='越权', body='x;y'))['error']['code']=='forbidden'
+    print('PASS independent chart grants, counts and native XLSX artifacts')
     with connect(root, ['flow.checklist']) as api:
         lines = '- [x] 已完成\n- [ ] =1+2\n- [ ] 买"画纸",三张\n- [ ] =1+2\n- [ ] /tools 发送项目 studio | 示例'
         info = invoke(api, 'flow.checklist', title='采购', body=lines)

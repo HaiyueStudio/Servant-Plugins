@@ -11,7 +11,7 @@ internal static partial class App {
     // Reading grants are separate from edits and exports. Store a small query,
     // not the source text, in the protected one-use ticket.
     internal sealed class Reading {
-        public string Source,Hash,Page,Keyword,PreviewHash;
+        public string Source,Hash,Page,Keyword,PreviewHash,Chart;
         public bool Statistics;
         public int Column,Group,Sum,Filter;
         public long Until;
@@ -31,6 +31,9 @@ internal static partial class App {
             using(var buffer=new MemoryStream()){
                 using(var writer=new BinaryWriter(buffer,Utf8,true)){
                     writer.Write(Json.Serialize(Details()));
+                    // Keep old plain exports compatible. Bind both the projection and the chart
+                    // type for new grants, even if the selected cells happen to be identical.
+                    if(Grid!=null&&Grid.Chart!=null)writer.Write(Grid.Chart);
                     if(Grid!=null)foreach(var row in Grid.Rows){
                         writer.Write(row.Length);
                         foreach(var cell in row){
@@ -77,6 +80,9 @@ internal static partial class App {
                 Column=column,Group=group,Sum=sum,Until=DateTime.UtcNow.AddMinutes(2).Ticks};
         }
         internal Selection Select(Reading plan){
+            if(plan.Chart!=null&&(Word||plan.Statistics||plan.Group<0||
+               (plan.Chart!="linechart"&&plan.Chart!="columnchart")))
+                throw new InvalidDataException("请选分组列。图表不支持仅统计授权。");
             var view=Build(plan);
             view.Statistics=plan.Statistics;
             if(plan.Statistics){
@@ -170,10 +176,33 @@ internal static partial class App {
                     view.Grid.Rows.Add(cells.ToArray());
                 }
                 title+=" · "+view.Grid.DataRows+" 组";
+                if(plan.Chart!=null){
+                    view.Grid=GroupChart(view.Grid,plan.Chart,sum>=0);
+                    title+="\n"+ChartSummary(view.Grid)+"，按首次出现顺序排列";
+                }
             }
             // Show the same values that will be exported. Never evaluate formulas or use caches.
             view.Compose(title,view.Grid.Rows.Select(row=>String.Join("　|　",row.Select(c=>DisplayLine(c.Label)))));
             return view;
+        }
+        // Project the grouped result only. Don't copy any unselected columns, source
+        // identifiers or file metadata to an exported chart, including its caches.
+        static Table GroupChart(Table groups,string chart,bool sum){
+            int metric=sum?3:1;
+            var labels=new[]{groups.Rows[0][0].Label,groups.Rows[0][metric].Label};
+            CheckChartLayout(chart,labels,new[]{FormatKind.Text,FormatKind.Number},groups.DataRows);
+            var result=new Table{Chart=chart};
+            result.Rows.Add(labels.Select(label=>new Entry(label)).ToArray());
+            foreach(var row in groups.Rows.Skip(1)){
+                string group=row[0].Label;
+                if(group=="［公式已略］"||group=="［错误值已略］")
+                    throw new InvalidDataException("分组含公式或错误值，请更换分组列。");
+                if(!row[metric].Number.HasValue)
+                    throw new InvalidDataException("部分组没有可合计的数值，不能用零代替。请调整筛选条件或选择不合计。");
+                result.Rows.Add(new[]{new Entry(group),row[metric]});
+            }
+            CheckChartRows(result);
+            return result;
         }
         static bool Addable(Entry cell){
             return cell.Number.HasValue&&cell.Kind==FormatKind.Number;
@@ -228,9 +257,15 @@ internal static partial class App {
         ReplyData=view.Details();
         return view.Text;
     }
+    static Draft ExportDraft(Table grid){
+        string title=grid.Chart==null?"筛选结果":grid.Rows[0][1].Label+" · 按"+grid.Rows[0][0].Label+"分组";
+        return new Draft{Title=Clip(title,128),Grid=grid};
+    }
     static string ExportView(Selection view,string scope){
         if(view.Grid==null||view.Matches==0)throw new InvalidDataException("没有可导出的匹配行。");
-        string path=WriteDraft(new Draft{Title="筛选结果",Grid=view.Grid},scope);
+        var draft=ExportDraft(view.Grid);
+        if(view.Grid.Chart!=null)return SaveChart(draft,scope);
+        string path=WriteDraft(draft,scope);
         return "已导出 "+view.Grid.DataRows+" 行到 "+path;
     }
     static string ExtractFile(string arg,string scope){

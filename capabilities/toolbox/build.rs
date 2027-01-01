@@ -19,6 +19,8 @@ fn main() {
             "Office" => &[
                 "apps\\Tabular.cs",
                 "apps\\Sheet.cs",
+                "apps\\Chart.cs",
+                "apps\\ChartPreview.cs",
                 "apps\\Report.cs",
                 "apps\\OfficeForm.cs",
                 "apps\\Revision.cs",

@@ -3,6 +3,7 @@ from pathlib import Path
 from datetime import datetime
 from zipfile import ZipFile
 import os
+import hashlib
 import sys
 import json
 import shutil
@@ -15,6 +16,7 @@ sys.path.insert(0, str(base / "target/qa"))
 sys.path.insert(0, str(base / "target/readers"))
 from docx import Document
 from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, LineChart
 
 host_source = Path(sys.argv[1]) if len(sys.argv) > 1 else base.parents[2] / "Servant/target/release/haiyue-pet.exe"
 version = json.loads((base / "package.json").read_text("utf-8"))["version"]
@@ -66,6 +68,25 @@ def direct(op, body, error=None):
     return path
 
 
+def verify_schema():
+    # No download during testing. Opt in with a locally cached, exact NuGet package.
+    source = os.environ.get("SERVANT_OPENXML_PACKAGE")
+    if not source:
+        return
+    package = Path(source)
+    if hashlib.sha256(package.read_bytes()).hexdigest() != "053312e1a2a606dcc5bcfcff6cc9f37235a1f43b3745ac907283d3122ce9f768":
+        raise ValueError("Expected DocumentFormat.OpenXml 2.20.0 NuGet package")
+    sdk = work / "DocumentFormat.OpenXml.dll"
+    with ZipFile(package) as archive:
+        sdk.write_bytes(archive.read("lib/net46/DocumentFormat.OpenXml.dll"))
+    framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319"
+    fixture = work / "schema-test.exe"
+    subprocess.run([framework/"csc.exe","/nologo","/codepage:65001","/platform:x64",
+                    "/r:"+str(framework/"WPF/WindowsBase.dll"),"/r:"+str(sdk),
+                    "/out:"+str(fixture), base / "tools/SchemaFixture.cs"],check=True,timeout=15)
+    subprocess.run([fixture,output],check=True,timeout=35)
+
+
 def exercise_desktop():
     fixture = work / "office-test.exe"
     src = base / "tools/OfficeFixture.cs"
@@ -80,12 +101,15 @@ def exercise_desktop():
     subprocess.run([fixture, exe, good, bad, *images], check=True, timeout=20, stdout=subprocess.DEVNULL)
     docs = list(output.rglob("*.docx"))
     sheets = list(output.rglob("*.xlsx"))
-    assert len(docs) == 3 and len(sheets) == 2
+    assert len(docs) == 3 and len(sheets) == 4
     for path in docs + sheets:
         validate_package(path)
     assert any(len(Document(path).tables) == 1 for path in docs)
     assert any(load_workbook(path, data_only=True).active["D5"].value == 73.8 for path in sheets)
-    print("PASS standalone Office UI, 5 template previews and saves, UTF-8 import and binary refusal")
+    charts = [read_chart(path)[1] for path in sheets if load_workbook(path).active._charts]
+    assert {type(c) for c in charts} == {BarChart, LineChart}
+    assert all(len(c.series) == 2 and c.series[1].val.numRef.numCache.ptCount == 4 for c in charts)
+    print("PASS standalone Office UI, 7 template previews and saves, UTF-8 import and binary refusal")
 
 
 def check_word():
@@ -133,6 +157,60 @@ def check_sheet():
     print("PASS UTF-8 CSV, TSV, localized separators, dates, identifiers, cached safe budget formulas")
 
 
+def read_chart(path):
+    validate_package(path)
+    with ZipFile(path) as z:
+        assert not any(part.startswith("xl/media/") for part in z.namelist())
+        assert not ET.fromstring(z.read("xl/worksheets/sheet1.xml")).findall(".//{*}f")
+        links = [rel for part in z.namelist() if part.endswith(".rels") for rel in ET.fromstring(z.read(part))]
+        assert [r.get("Target") for r in links if r.get("Type").endswith("/chart")] == ["../charts/chart1.xml"]
+        assert [r.get("Target") for r in links if r.get("Type").endswith("/drawing")] == ["../drawings/drawing1.xml"]
+    book = load_workbook(path)
+    assert book.sheetnames == ["源数据"]
+    ws = book.active
+    chart, = ws._charts
+    assert chart.anchor._from.col == ws.max_column + 1 and chart.anchor._from.row == 0
+    assert chart.x_axis.crossAx == chart.y_axis.axId and chart.y_axis.crossAx == chart.x_axis.axId
+    assert chart.visible_cells_only and len(chart.series) == ws.max_column - 1
+    for j, ser in enumerate(chart.series, start=2):
+        col = chr(64+j)
+        assert ser.idx == ser.order == j-2
+        assert ser.tx.strRef.f == f"'源数据'!${col}$1"
+        assert ser.tx.strRef.strCache.pt[0].v == ws.cell(1,j).value
+        cats, nums = ser.cat.strRef, ser.val.numRef
+        assert cats.f == f"'源数据'!$A$2:$A${ws.max_row}"
+        assert nums.f == f"'源数据'!${col}$2:${col}${ws.max_row}"
+        assert cats.strCache.ptCount == nums.numCache.ptCount == ws.max_row-1
+        assert [(p.idx,p.v) for p in cats.strCache.pt] == [(i-2,ws.cell(i,1).value) for i in range(2,ws.max_row+1)]
+        assert [(p.idx,p.v) for p in nums.numCache.pt] == [(i-2,ws.cell(i,j).value) for i in range(2,ws.max_row+1)]
+    return ws,chart
+
+
+def check_charts():
+    title = "Q1 [预算] ' & <复核>"
+    path = invoke("柱状图 "+title+' | 项目,=1+1[金额],预算[金额];001,￥500,-7.50;=SUM(1),300,0;"纸,笔","1,200.50",80')
+    ws,bar = read_chart(path)
+    assert type(bar) is BarChart and bar.type=="col" and bar.grouping=="clustered"
+    assert bar.title.tx.rich.p[0].r[0].t==title and bar.legend.position=="b"
+    assert ws["A2"].value=="001" and ws["A3"].value=="=SUM(1)" and ws["A4"].value=="纸,笔"
+    assert ws["B1"].value=="=1+1" and ws["B4"].value==1200.50 and ws["C2"].value==-7.5
+    assert "¥" in bar.y_axis.numFmt.formatCode and ws.auto_filter.ref=="A1:C4"
+    line_path=invoke("折线图 进展 | 日期\t完成[百分比]\n2027-01-02\t25%\n2027-01-01\t50.2%")
+    ws,line = read_chart(line_path)
+    assert type(line) is LineChart and not line.smooth and line.series[0].marker.symbol=="circle"
+    assert ws["A2"].value=="2027-01-02" and ws["B3"].value==.502 and "%" in line.y_axis.numFmt.formatCode
+    assert "完成" == line.series[0].tx.strRef.strCache.pt[0].v
+    ws.parent.save(work / "resaved.xlsx")
+    reopened = load_workbook(work / "resaved.xlsx").active
+    assert reopened._charts[0].series[0].val.numRef.f==line.series[0].val.numRef.f
+    for op,n in (("linechart",120),("columnchart",24)):
+        body="编号,A,B,C,D[数值]\n"+"\n".join(f"{i:03},0,{-i},0.0001,{i}" for i in range(n))
+        ws,chart=read_chart(direct(op,body))
+        assert ws.max_row==n+1 and ws["A2"].value=="000" and len(chart.series)==4
+        direct(op,body+"\n999,0,1,2,3",str(n))
+    print("PASS native charts, Excel references and caches, first-column order, Unicode, amounts, percentages, limits and roundtrip")
+
+
 def check_invalid():
     cases = [
         ("sheet",'字段,乙;甲,"未关闭',"结束双引号"),
@@ -149,6 +227,18 @@ def check_invalid():
         ("budget","项目,数量,单价;B,2,=1+2","数字"),
         ("document","|A|B|\n|---|---|\n|单列|","列数"),
         ("weekly","进展 | 计划","三个部分"),
+        ("linechart","名称,量;甲,2","2 至 120"),
+        ("columnchart","名称,量;甲,2;乙,=1+2","B3"),
+        ("columnchart","日期[日期],量;甲,2;乙,1","类别文本"),
+        ("linechart","月份,量,量[数值];甲,2,3;乙,3,4","列名不能重复"),
+        ("linechart","月份,量;甲,2;甲,3","类别不能重复"),
+        ("linechart","月份,量;甲,2;,3","类别须为"),
+        ("linechart","月份,量;甲,2;乙,","B3"),
+        ("linechart","月份,量;甲,2;乙,001","B3"),
+        ("linechart","月份,量[金额],完成[百分比];甲,1,20%;乙,3,10%","同一单位"),
+        ("linechart","月份,量[文本];甲,2;乙,3","同一单位"),
+        ("columnchart","月份,量,乙,丙,丁,戊;甲,2,1,1,1,1;乙,3,1,1,1,1","1 至 4"),
+        ("linechart","月份,量;甲,2;"+("b"*65)+",3","64"),
         ("custom","任意命令","未知操作"),
     ]
     before = set(output.rglob("*.*"))
@@ -197,6 +287,7 @@ def check_revisions():
     invoke("编辑副本 "+str(src),"复制授权指令")
     print("PASS DOCX across runs, append, unchanged original, replay, expiry, revocation, changed source")
 
+    issue(direct("columnchart","阶段,值;一,2;二,4"),"number","B2","9",deny=True)
     src = work / "original.xlsx"
     book = Workbook()
     ws = book.active
@@ -247,6 +338,8 @@ if __name__ == "__main__":
         exercise_desktop()
         check_word()
         check_sheet()
+        check_charts()
+        verify_schema()
         check_invalid()
         check_revisions()
     finally:

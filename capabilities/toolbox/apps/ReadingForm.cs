@@ -22,6 +22,10 @@ internal static partial class App {
     static Form ReadingForm(Func<Form,string> choose,Func<Form,string,bool> confirm){
         var f=Panel("正文检索与表格汇总",655);
         f.ClientSize=new Size(972,655);
+        var format=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="结果格式"},282,17,164,32,"");
+        format.Items.AddRange(new[]{"普通表格","分组柱状图","分组折线图"});
+        format.SelectedIndex=0;
+        var inspect=ButtonAt(f,"查看图表",456,12,135);
         var stats=Place(f,new CheckBox{AccessibleName="只授权统计"},613,17,335,34,"只授权统计，省略正文与表格明细");
         var pick=ButtonAt(f,"选择文件",24,60,125);
         var path=Place(f,new TextBox{ReadOnly=true,AccessibleName="来源文件"},164,65,784,28,"本地 DOCX 或 XLSX，最多 4 MiB");
@@ -67,6 +71,8 @@ internal static partial class App {
             pick.Enabled=scope.Enabled=stats.Enabled=!busy;
             page.Enabled=column.Enabled=method.Enabled=group.Enabled=sum.Enabled=sheet;
             keyword.Enabled=review.Enabled=loaded;
+            format.Enabled=sheet&&!stats.Checked;
+            inspect.Enabled=sheet&&view!=null&&view.Grid.Chart!=null;
             save.Enabled=sheet&&view!=null&&view.Matches>0;
             read.Enabled=loaded&&view!=null&&!String.IsNullOrWhiteSpace(scope.Text);
             extract.Enabled=save.Enabled&&read.Enabled&&!stats.Checked;
@@ -93,7 +99,23 @@ internal static partial class App {
             hint.Text=method.SelectedIndex==2?"含两端，如 10..50":method.SelectedIndex==1?"整格文本":"关键字（留空选全部）";
             clear();
         };
-        stats.CheckedChanged+=(o,e)=>clear();
+        Action explain=()=>{
+            if(source==null||source.Word)return;
+            note.Text=format.SelectedIndex==0?"预览前 100 行。忽略隐藏行和公式值。仅合计普通数字，不计文本、日期、时间或百分比。":
+                "按分组列汇总，仅导出组名和合计值（不合计时用匹配行数）。按首次出现顺序，不计隐藏行和公式值。";
+        };
+        format.SelectedIndexChanged+=(o,e)=>{clear();explain();};
+        stats.CheckedChanged+=(o,e)=>{if(stats.Checked)format.SelectedIndex=0;clear();};
+        inspect.Click+=(o,e)=>{
+            if(view==null||view.Grid==null||view.Grid.Chart==null)return;
+            using(var dialog=new Form{Text=ChartSummary(view.Grid),StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(712,408),MinimumSize=new Size(482,320),ShowInTaskbar=false}){
+                var picture=new ChartPreview(f.Font){Dock=DockStyle.Fill};
+                dialog.Controls.Add(picture);
+                picture.Display(ExportDraft(view.Grid));
+                dialog.ShowDialog(f);
+            }
+        };
         keyword.TextChanged+=(o,e)=>clear();
         scope.TextChanged+=(o,e)=>{status.Clear();ready();};
         pick.Click+=async(o,e)=>{
@@ -101,6 +123,7 @@ internal static partial class App {
             string file=choose(f);
             if(file==null)return;
             busy=true;source=null;clear();
+            format.SelectedIndex=0;
             path.Text=file;keyword.Clear();method.SelectedIndex=0;
             foreach(var choice in new[]{page,column,group,sum})choice.Items.Clear();
             note.Text="正在检查文件…";
@@ -118,6 +141,7 @@ internal static partial class App {
             clear();
             try{
                 var query=source.Plan(page.Text,keyword.Text,column.SelectedIndex-1,group.SelectedIndex-1,sum.SelectedIndex-1);
+                query.Chart=format.SelectedIndex==1?"columnchart":format.SelectedIndex==2?"linechart":null;
                 query.Statistics=stats.Checked;query.Filter=method.SelectedIndex;
                 var choice=source.Select(query);
                 if(source.Word){
@@ -155,6 +179,7 @@ internal static partial class App {
             bool export=action==extract;
             string request=export?"授权生成新表格，包含全部 "+view.Grid.DataRows+" 行结果，可能超出预览范围。":
                 "只将摘要框内的内容及统计数值返回桌宠。";
+            if(export&&view.Grid.Chart!=null)request="授权生成"+ChartSummary(view.Grid)+"，仅含分组名称和"+(plan.Sum<0?"匹配行数":"合计值")+"。";
             if(!export&&view.Statistics)request="只返回统计数值，不含工作表名称、列名或正文。";
             if(!confirm(f,request+"\n"+scope.Text+"\n"+Path.GetFileName(plan.Source)+
                 (source.Word?"":" · "+plan.Page)+"\n仅限一次，原件变化即失效。会撤销本窗口上次签发的授权。"))return;

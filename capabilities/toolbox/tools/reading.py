@@ -1,6 +1,7 @@
 """Reopen real OOXML, check consent and verify fresh outputs with independent parsers."""
 from datetime import date, datetime
 from pathlib import Path
+import hashlib
 import json
 import os
 import xml.etree.ElementTree as ET
@@ -14,6 +15,7 @@ from tool_api import BASE, OWNER, OTHER, artifact, connect, finish, fixture, inv
 sys.path[:0] = [str(BASE / 'target/qa'), str(BASE / 'target/readers')]
 from docx import Document
 from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, LineChart
 from openpyxl.utils.datetime import CALENDAR_MAC_1904
 
 
@@ -67,13 +69,85 @@ def desktop():
     with connect(work, ['office.extract', 'office.review'], 'whale/fixture') as api:
         assert not finish(api, start(api, 'office.review', ticket=revoked))['ok']
         saved = artifact(work, invoke(api, 'office.extract', ticket=export), 'whale/fixture')
-    local, = (output / key('desktop')).glob('*.xlsx')
+    files = list((output / key('desktop')).glob('*.xlsx'))
+    assert len(files)==2
+    chart, = [f for f in files if load_workbook(f).active._charts]
+    local, = [f for f in files if f!=chart]
+    assert type(load_workbook(chart).active._charts[0]) is BarChart
+    assert list(load_workbook(chart).active.values)==[('组别','金额合计'), ('小鲸',11.25), ('小枫',16.5)]
     for path in (local, saved):
         table = load_workbook(path).active
         assert list(table.values) == [
             ('组别','匹配行数','数值项数','金额合计'), ('小鲸',2,2,11.25), ('小枫',3,1,16.5)]
         assert table.auto_filter.ref == 'A1:D3'
     print('PASS independent UI, review, cancel, revoke, page and keyword invalidation, direct and authorized group exports')
+
+
+def grouped_charts():
+    query=dict(term='已交',column=1,group=0)
+    issue(book,'linechart',deny=True)
+    issue(book,'statschart',deny=True,**query)
+    issue(book,'columnchart',total=5,deny=True,**query)
+    issue(book,'columnchart',group=5,deny=True)
+    issue(book,'columnchart',group=0,term='待处理',deny=True)
+    with connect(work,['office.extract']) as api:
+        invalid=issue(book,'swapped',**query)
+        reply=finish(api,start(api,'office.extract',ticket=invalid))
+        assert not reply['ok'] and '预览不一致' in reply['error']['message']
+        for name, cls, total, metric, data in [('columnchart',BarChart,2,'金额合计',[11.25,16.5]),
+                                               ('linechart',LineChart,-1,'匹配行数',[2,3])]:
+            ticket=issue(book,name,total=total,**query)
+            info=invoke(api,'office.extract',ticket=ticket)
+            assert (info['categories'],info['series'],info['chart'])==(2,1,name)
+            assert '小鲸' not in str(info) and '订单' not in str(info)
+            saved=artifact(work,info)
+            assert not finish(api,start(api,'office.extract',ticket=ticket))['ok']
+            with ZipFile(saved) as z:
+                xml=''.join(z.read(f).decode('utf-8-sig') for f in z.namelist())
+                for private in ('已交','不应出现','用户编号','采购明细','未计算','订单','90000','待处理','机密'):
+                    assert private not in xml
+            ws=load_workbook(saved).active
+            assert list(ws.values)==[('组别',metric),('小鲸',data[0]),('小枫',data[1])]
+            plot,=ws._charts
+            assert type(plot) is cls and [pt.v for pt in plot.series[0].val.numRef.numCache.pt]==data
+    before=set(output.rglob('*.xlsx'))
+    ticket=issue(book,'columnchart',scope='whale/fixture',total=2,**query)
+    notice=subprocess.check_output([host,'--extension-test','tools','导出筛选 '+ticket],timeout=12,encoding='utf-8')
+    assert '柱状图' in notice and '已生成' in notice and all(s not in notice for s in ['小鲸','小枫','已交','金额合计',ticket])
+    saved,=set(output.rglob('*.xlsx'))-before
+    assert type(load_workbook(saved).active._charts[0]) is BarChart
+    with connect(work,['office.review']) as api:
+        view=invoke(api,'office.review',ticket=issue(saved,page='源数据',total=1))
+        assert view['total']=='27.75' and view['rows']==2
+    print('PASS scoped native chart export and explicit re-open without cache duplication')
+    print('PASS group chart projection, source privacy, typed aggregation, chart binding, rejected replay, stats and incomplete groups')
+
+
+def compatibility():
+    if '--legacy-charts' not in sys.argv:
+        return
+    cache=BASE.parents[1]/'dist/tools-0.9.0.zip'
+    if hashlib.sha256(cache.read_bytes()).hexdigest()!='ad890db8e262eead64a4afdfd944af0c453db59cf83580a62b4f493741e3fe9e':
+        raise ValueError("Expected pinned local 0.9.0 archive")
+    legacy=work/'LegacyOffice.exe'
+    with ZipFile(cache) as z:
+        legacy.write_bytes(z.read('tools/dist/ServantOffice.exe'))
+    for op in ['columnchart','linechart','export']:
+        # Same two-cell count projection in the older version. The chart-specific
+        # stamp must still prevent a silent fallback to a plain table.
+        before=set(output.rglob('*.xlsx'))
+        ticket=issue(book,op,term='已交',column=1,group=0)
+        req=json.dumps(dict(v=1,op='extract',arg=ticket,scope=OWNER)).encode()
+        p=subprocess.run([legacy,'--tool'],input=req,stdout=subprocess.PIPE,timeout=12)
+        reply=json.loads(p.stdout)
+        if op=='export':
+            assert p.returncode==0 and reply['ok'], reply
+            saved,=set(output.rglob('*.xlsx'))-before
+            assert list(load_workbook(saved).active.values)==[('组别','匹配行数'),('小鲸',2),('小枫',3)]
+        else:
+            assert p.returncode==1 and '预览不一致' in reply['message'] and not reply['ok'],reply
+            assert before==set(output.rglob('*.xlsx'))
+    print('PASS real 0.9.0 rejects both chart projections and accepts a plain count export')
 
 
 def readback():
@@ -289,6 +363,8 @@ if __name__=='__main__':
         sources()
         original=(book.read_bytes(),doc.read_bytes())
         desktop()
+        grouped_charts()
+        compatibility()
         readback()
         shared_strings()
         permissions()

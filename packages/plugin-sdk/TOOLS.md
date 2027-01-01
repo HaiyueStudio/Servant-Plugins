@@ -59,13 +59,24 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | text.count、text.unique、text.tasks、text.tidy | text | data.text、summary、count、lines、han、words、characters |
 | flow.checklist | title、body | 用文本助手与 Office 生成 XLSX，附带 count |
 | office.document、office.sheet、office.budget | title、body | 新建的 DOCX 或 XLSX |
+| office.columnchart、office.linechart | title、body | 含可编辑柱状图、折线图的 XLSX，另附 chart、categories、series |
 | office.weekly、office.minutes | title、sections | 三段非空文本组成的数组，生成 DOCX |
 | office.revise | ticket | 已授权的修改副本，原件保留 |
 | office.review | ticket | 已预览的 Word 段落摘录、Excel 筛选摘要或仅统计结果 |
-| office.extract | ticket | 生成新 XLSX，包含全部匹配行或分组结果 |
+| office.extract | ticket | 生成新 XLSX，包含所授权的匹配行、分组结果或分组图表 |
 | window.capture、window.record | ticket | 截图 PNG 或无声 AVI，返回文件信息、像素尺寸、遮挡数和帧信息 |
 | window.inspect、window.invoke | ticket | message 返回控件信息或执行摘要，data 为空 |
 | window.fill、window.form | ticket | data.verified 为核对完成的输入框数量，data.submitted 为 false |
+
+从工具箱 0.10.0 起，可通过独立授权的 office.columnchart 或 office.linechart 处理调用方提供的数据。例如下面的 input 可画双系列柱状图。
+
+```json
+{"title":"本季订单","body":"月份,计划,实际;一月,120,105;二月,150,165;三月,170,173"}
+```
+
+body 使用带标题行的 CSV 或 TSV。首列为类别文本，后面 1 至 4 列均为同一单位的数值。柱状图最多 24 组，折线图最多 120 组，至少 2 组。日期按类别原顺序绘制。每个数值系列都可选用同一种列名后缀 [金额] 或 [百分比]。图表返回路径、字节数和格式，另有 chart（columnchart 或 linechart）、categories（类别数）、series（系列数）。
+
+对已有文件，用户可在“检索与汇总”中单独授权导出分组图表。调用 office.extract 时仍只传 ticket。图表类型、分组和指标均来自用户预览，不可在调用时更改。仅输出组名和一个指标到文件。读取摘要权限不含导出，工具也不会自动回读输出。旧程序不能复用新图表授权。
 
 从工具箱 0.8.0 起，截图和录屏的 data 还包含 width、height、mask_count、frames、fps 和 stopped_early。截图的 frames 为 1、fps 为 0，录像的 frames 是实际写入帧数。遮挡为用户在窗口助手中确认的固定黑块，每帧在编码前应用。客户端只传一次性 ticket，不能改变区域、遮挡、时长或帧率。结果不包含原窗口标题、授权码和黑块坐标。旧版助手会拒绝带遮挡的授权。
 

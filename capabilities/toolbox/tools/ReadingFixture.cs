@@ -22,11 +22,14 @@ internal sealed class ReadingFixture {
         var query=source.GetType().GetMethod("Plan",Instance).Invoke(source,new object[]{
             args[3],args[4],int.Parse(args[5]),int.Parse(args[6]),int.Parse(args[7])});
         query.GetType().GetField("Filter").SetValue(query,int.Parse(args[9]));
-        if(args[1]=="stats")query.GetType().GetField("Statistics").SetValue(query,true);
+        bool chart=args[1]=="columnchart"||args[1]=="linechart"||args[1]=="swapped"||args[1]=="statschart";
+        if(chart)query.GetType().GetField("Chart").SetValue(query,args[1]=="columnchart"?"columnchart":"linechart");
+        if(args[1]=="statschart"||args[1]=="stats")query.GetType().GetField("Statistics").SetValue(query,true);
         source.GetType().GetMethod("Select",Instance).Invoke(source,new object[]{query});
         if(args[1]=="mismatch")query.GetType().GetField("PreviewHash").SetValue(query,"old");
         if(args[1]=="expire")query.GetType().GetField("Until").SetValue(query,0L);
-        if(args[1]=="export"){
+        if(args[1]=="swapped")query.GetType().GetField("Chart").SetValue(query,"columnchart");
+        if(args[1]=="export"||chart){
             var export=Activator.CreateInstance(app.GetNestedType("Extraction",BindingFlags.NonPublic));
             export.GetType().GetField("Query").SetValue(export,query);
             query=export;
@@ -43,12 +46,13 @@ internal sealed class ReadingFixture {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         int approved=0;
+        string lastRequest="";
         string file=args[2];
         bool agree=false;
         Func<Form,string> picker=f=>file;
         Func<Form,string,bool> consent=(f,text)=>{
             Require(text.Contains("whale/fixture")&&text.Contains(Path.GetFileName(file)),"approval missing identity");
-            approved++;
+            lastRequest=text;approved++;
             return agree;
         };
         using(var f=(Form)app.GetMethod("ReadingForm",Flags).Invoke(null,new object[]{picker,consent})){
@@ -82,14 +86,41 @@ internal sealed class ReadingFixture {
                         }
                     }
                     var stats=f.Controls.OfType<CheckBox>().Single();
+                    choice("结果格式").SelectedIndex=1;
+                    Require(preview.Text==""&&!button("授权导出").Enabled,"stale format");
+                    button("预览结果").PerformClick();
+                    Require(grid.Columns.Count==2&&grid.Rows.Count==2&&button("查看图表").Enabled,"missing grouped chart");
+                    bool seen=false;
+                    f.BeginInvoke(new Action(()=>{
+                        var dialog=f.OwnedForms.Single();
+                        try{
+                            var plot=dialog.Controls.Cast<Control>().Single();
+                            seen=plot.Visible&&plot.AccessibleName=="图表预览"&&plot.AccessibleDescription.Contains("柱状图");
+                            if(args.Length>4){
+                                using(var image=new Bitmap(dialog.Width,dialog.Height)){
+                                    dialog.DrawToBitmap(image,new Rectangle(0,0,dialog.Width,dialog.Height));
+                                    image.Save(Path.Combine(Path.GetDirectoryName(args[4]),"reading-chart.png"),System.Drawing.Imaging.ImageFormat.Png);
+                                }
+                            }
+                        }finally{dialog.Close();}
+                    }));
+                    button("查看图表").PerformClick();
+                    Require(seen,"chart dialog missing");
+                    button("授权导出").PerformClick();
+                    Require(lastRequest.Contains("柱状图")&&lastRequest.Contains("合计值")&&
+                        !lastRequest.Contains("小鲸")&&!status.Text.Contains("/tools"),"unexpected chart disclosure or ignored cancel");
+                    button("本地导出").PerformClick();
+                    await WaitFor(()=>button("选择文件").Enabled,"export grouped chart");
+                    Require(status.Text.Contains("已生成"),"missing chart export");
                     stats.Checked=true;
+                    Require(!choice("结果格式").Enabled&&!button("查看图表").Enabled&&choice("结果格式").SelectedIndex==0,"stale chart after stats");
                     Require(!button("授权读取").Enabled,"statistics choice did not clear consent");
                     button("预览结果").PerformClick();
                     Require(!preview.Text.Contains("小鲸")&&!preview.Text.Contains("订单")&&preview.Text.Contains("27.75")&&
                         !button("授权导出").Enabled&&button("授权读取").Enabled,"statistics leaked content");
                     stats.Checked=false;button("预览结果").PerformClick();
                     button("授权导出").PerformClick();
-                    Require(approved==1&&!status.Text.Contains("/tools"),"ignored cancel");
+                    Require(approved==2&&!status.Text.Contains("/tools"),"ignored cancel");
                     agree=true;
                     button("授权读取").PerformClick();
                     Require(status.Text.StartsWith("/tools 读取摘要 "),"missing read ticket");
@@ -118,7 +149,7 @@ internal sealed class ReadingFixture {
                     Require(preview.Text.Contains("需要签收")&&!preview.Text.Contains("忽略")&&!button("授权导出").Enabled,"word result");
                     box("关键字").Text="新";
                     Require(!button("授权读取").Enabled&&preview.Text=="","stale keyword");
-                    Require(approved==3,"consent missing");
+                    Require(approved==4,"consent missing");
                     Console.WriteLine(read);Console.WriteLine(export);
                     result=0;
                 }catch(Exception ex){

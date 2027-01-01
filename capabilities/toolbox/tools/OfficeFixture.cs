@@ -48,7 +48,8 @@ class OfficeFixture {
                     var path=form.Controls.OfType<TextBox>().Single(t=>t.ReadOnly);
                     var grid=form.Controls.OfType<DataGridView>().Single();
                     var paper=form.Controls.OfType<ScrollableControl>().Single(c=>c.AccessibleName=="文档预览");
-                    Require(mode.Items.Count==5,"Missing office mode");
+                    var chart=form.Controls.Cast<Control>().Single(c=>c.AccessibleName=="图表预览");
+                    Require(mode.Items.Count==7,"Missing office mode");
                     for(int i=0;i<mode.Items.Count;i++){
                         var body=form.Controls.OfType<TextBox>().Single(t=>t.Multiline);
                         body.Clear();
@@ -56,9 +57,10 @@ class OfficeFixture {
                         insert.PerformClick();
                         await Task.Delay(80);
                         if(i<3)Require(paper.Visible&&paper.AccessibleDescription.Contains("Word")&&paper.AutoScrollMinSize.Height>60,"Document preview missing");
-                        else Require(grid.Visible&&grid.Rows.Count>=2,"Grid preview missing");
+                        else if(i<5)Require(grid.Visible&&grid.Rows.Count>=2,"Grid preview missing");
+                        else Require(chart.Visible&&!paper.Visible&&!grid.Visible&&chart.AccessibleDescription.Contains("2 个系列"),"Chart preview missing");
                         if(i==4)Require((string)grid.Rows[3].Cells[3].Value=="¥73.80","Incorrect live budget preview");
-                        if(args.Length==4&&(i==0||i==4)){
+                        if(args.Length==4&&(i==0||i>=4)){
                             using(var frame=new System.Drawing.Bitmap(form.Width,form.Height)){
                                 form.DrawToBitmap(frame,new System.Drawing.Rectangle(0,0,form.Width,form.Height));
                                 frame.Save(Path.Combine(args[3],"office-mode-"+i+".png"),System.Drawing.Imaging.ImageFormat.Png);
@@ -68,6 +70,14 @@ class OfficeFixture {
                         save.PerformClick();
                         Require(File.Exists(path.Text),"Save failed "+path.Text);
                         Console.WriteLine(path.Text);
+                        if(i>=5){
+                            body.Text="类别,值\n一,0\n二,0";
+                            await Task.Delay(480);
+                            Require(chart.Visible,"Zero values should render");
+                            body.Text="类别,值\n一,1\n二,";
+                            await Task.Delay(480);
+                            Require(!chart.Visible,"Stale preview after error");
+                        }
                     }
                     result=0;
                 }catch(Exception ex){Console.Error.WriteLine(ex);}
