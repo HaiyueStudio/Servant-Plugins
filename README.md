@@ -8,8 +8,23 @@
 | [@servant/avatar-whale](avatars/whale) | haiyue.whale | 小鲸 |
 | [@servant/avatar-maple](avatars/maple) | haiyue.maple | 小枫 |
 | [@servant/avatar-swordsman](avatars/swordsman) | haiyue.swordsman | 凛 |
-| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、两个独立原生驱动（潮汐救援、谷外之光）、11 个开发套件和 1 个提供方 |
+| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、三个独立原生驱动（潮汐救援、谷外之光、鲸屿制造）、11 个开发套件和 1 个提供方 |
 | [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议及 game.session 测试客户端 |
+
+## P06 双人游戏与开发工作台
+
+[源码理解、候选修复与独立发行](P06.md) · [真实对局记录](P06-acceptance.md)
+
+已安装 play 0.44.0 的用户可以直接更新目录，安装鲸屿制造的双人潮汐赛道。
+
+~~~text
+/play 更新目录
+/play 安装游戏 whale-maker
+/play 自迭代游戏 鲸屿制造
+/play 陪我玩鲸屿制造
+~~~
+
+启动工作台可运行 npm run workbench。使用 A、D 移动，按住空格跳过缺口并跃起触旗。
 
 ## P05 独立插件开发与迭代
 

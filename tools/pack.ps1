@@ -38,7 +38,11 @@ if ($pkg.servant.kind -eq 'avatar') {
             Add-PluginFile $f.FullName ([IO.Path]::GetRelativePath($content,$f.FullName).Replace('\','/'))
         }
     } elseif ($pkg.servant.runtime -eq 'driver') {
-        & cargo build --release --locked --target-dir target --bin driver
+        if ((Get-Content Cargo.toml -Raw) -match '(?m)^reproducible-msvc\s*=\s*true\s*$') {
+            & cargo rustc --release --locked --target-dir target --bin driver -- -C link-arg=/Brepro
+        } else {
+            & cargo build --release --locked --target-dir target --bin driver
+        }
         if ($LASTEXITCODE) {throw 'Driver build failed'}
         $desc=(& ./target/release/driver.exe --describe|Out-String).Trim()
         if ($LASTEXITCODE) {throw 'Driver did not supply a manifest'}

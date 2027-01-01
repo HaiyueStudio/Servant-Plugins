@@ -76,6 +76,7 @@ def main():
     if args.publish:
         run(sys.executable,'-u','tools/publish.py',tag,str(sequence+1),'--commit',head,'--notes',args.notes,'--publish')
         if latest()!=(sequence+1,tag): raise RuntimeError('Published signature mismatch')
-        run('pwsh','-NoProfile','-File','tools/check-p06.ps1','-Online','-Tag',tag)
+        run('pwsh','-NoProfile','-File','tools/check-p06.ps1','-Online','-Tag',tag,
+            *(['-ExistingPlay'] if args.driver else []))
 
 if __name__=='__main__': main()

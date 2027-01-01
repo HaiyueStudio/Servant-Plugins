@@ -52,11 +52,11 @@ function Show-Project {
     $Legend.Text='暂无本机训练记录'
     $history=$null
     if($id -eq 'whale-maker'){
-        $latest=Get-Item -LiteralPath 'evidence/p06-online/policy.json','evidence/p06-local/policy.json' -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending|Select-Object -First 1
+        $latest=Get-Item -LiteralPath 'evidence/p06-online/policy.json','evidence/p06-upgrade/policy.json','evidence/p06-local/policy.json' -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending|Select-Object -First 1
         if($latest){$history=Read-Report $latest.FullName}
     }
     if($history){
-        $Legend.Text='留出组总分   /   '+$(if($latest.Directory.Name -eq 'p06-online'){'在线安装'}else{'本地安装'})
+        $Legend.Text='留出组总分   /   '+$(if($latest.Directory.Name -in 'p06-online','p06-upgrade'){'在线安装'}else{'本地安装'})
         $rows=@($history.trials|Where-Object {$_[4] -eq 'accepted'})
         $values=@($rows[0][2])+@($rows|ForEach-Object {$_[3]})
         $max=($values|Measure-Object -Maximum).Maximum

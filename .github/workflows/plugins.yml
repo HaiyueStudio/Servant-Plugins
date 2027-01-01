@@ -43,3 +43,5 @@ jobs:
               & ../../tools/pack.ps1
             } finally {Pop-Location}
           }
+      - name: Verify reproducible standalone packaging in two clean directories
+        run: ./tools/check-repro.ps1

@@ -66,6 +66,7 @@ function example(id,title){
           .replaceAll('tide-rescue',id).replaceAll('ServantTideRescue','Servant-'+id)
           .replaceAll('TIDE RESCUE','SDK EXAMPLE').replaceAll('潮汐救援',title);
     }
+    result['Cargo.toml']+='\n[package.metadata.servant]\nreproducible-msvc=true\n';
     return result;
 }
 async function generate(id,exampleTitle){

@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([string]$HostExe="$PSScriptRoot/../../Servant/dist/HaiyuePet.exe",[switch]$Online,[string]$Tag)
+param([string]$HostExe="$PSScriptRoot/../../Servant/dist/HaiyuePet.exe",[switch]$Online,[string]$Tag,[switch]$ExistingPlay)
 $ErrorActionPreference='Stop'
 $tools=(Resolve-Path "$PSScriptRoot/../capabilities/game-companion/tools").Path
 $work=Join-Path ([IO.Path]::GetTempPath()) ('servant-online-'+[guid]::NewGuid().ToString('N'))
@@ -23,7 +23,18 @@ try {
     $label='p06-local'
     if ($Online) {
         $label='p06-online'
-        & "$tools/setup.ps1" -Tag $Tag
+        if($ExistingPlay){
+            $label='p06-upgrade'
+            & "$tools/adapters.ps1" Online -Tag $Tag
+            . "$tools/online.ps1"
+            $signed=Get-Content "$work/HaiyuePet/adapters/source.json" -Raw|ConvertFrom-Json -AsHashtable
+            $catalog=Confirm-Release $signed.envelope
+            $play=$catalog.plugins|Where-Object id -ceq 'play'
+            $cache="$PWD/dist/$($play.file)"
+            if((Get-FileHash $cache).Hash -ne $play.sha256){throw 'Cached play does not match online signature'}
+            [IO.Compression.ZipFile]::ExtractToDirectory($cache,$work)
+            & "$work/play/tools/register.ps1" Install
+        }else{& "$tools/setup.ps1" -Tag $Tag}
     } else {
         $catalog=Get-Content dist/catalog.json -Raw|ConvertFrom-Json
         $p=$catalog.plugins|Where-Object id -eq 'play'
