@@ -1,9 +1,13 @@
 #requires -Version 7.4
-param([ValidateSet('Pet','Gallery','Window','Frames','Office','Projects','Text')][string]$App='Pet')
+param([ValidateSet('Pet','Gallery','Window','Frames','Office','Projects','Text','Guide')][string]$App='Pet')
 $ErrorActionPreference='Stop'
 $old=$env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA=Join-Path $PSScriptRoot 'profile'
+    if($App -eq 'Guide'){
+        & "$PSScriptRoot/guide.ps1"
+        return
+    }
     if($App -eq 'Gallery'){
         try{
             . "$PSScriptRoot/appearance/gallery.ps1"

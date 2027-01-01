@@ -110,7 +110,12 @@ try {
     }
     $launcher=(Get-Content -LiteralPath tools/run-preview.ps1 -Raw).Replace('__GALLERY_SHA256__',$appearance.Hash)
     [IO.File]::WriteAllText("$work/Start.ps1",$launcher)
+    foreach($file in 'guide.ps1','guide.json'){
+        Copy-Item -LiteralPath "tools/$file" -Destination "$work/$file"
+    }
+    & "$work/guide.ps1" -Verify
     & ./tools/shortcuts.ps1 -Preview $work
+    if(!(Test-Path -LiteralPath "$work/Guide.lnk" -PathType Leaf)){throw 'Missing usage guide shortcut'}
     foreach($app in 'Window','Office','Projects','Text'){
         if(!(Test-Path -LiteralPath "$work/$app.lnk" -PathType Leaf) -or !(Test-Path -LiteralPath "$work/tools/dist/Servant$app.exe" -PathType Leaf)){
             throw "Missing preview application $app"
