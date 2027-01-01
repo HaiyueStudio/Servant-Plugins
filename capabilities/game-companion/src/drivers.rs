@@ -353,29 +353,32 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
 
 use crate::memory::Memory;
 fn prior(m: &Memory, game: &str, version: &str) -> Result<Option<(Vec<u8>, Option<i64>)>> {
+    use crate::rhythm::pace::History;
     if !m.learns_play()? {
         return Ok(None);
     }
-    m.db.execute(
+    let tx = m.db.unchecked_transaction()?;
+    tx.execute(
         "INSERT OR IGNORE INTO pace_grant SELECT scope,randomblob(16) FROM play_opt WHERE scope=?",
         [&m.scope],
     )?;
-    use crate::rhythm::{PACE_MIN_ROUNDS, PACE_MIN_TREND};
-    Ok(m.db
+    let grant: Option<Vec<u8>> = tx
         .query_row(
-            "SELECT grant_id, CASE WHEN d.rounds>=? AND d.success>=? AND d.pace BETWEEN 0 AND 100
-         THEN d.pace END FROM pace_grant g LEFT JOIN driver_pace d ON g.scope=d.scope AND driver=?
-         AND version=? WHERE g.scope=?",
-            params![PACE_MIN_ROUNDS, PACE_MIN_TREND, game, version, m.scope],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            "SELECT grant_id FROM pace_grant JOIN play_opt USING(scope) WHERE scope=?",
+            [&m.scope],
+            |r| r.get(0),
         )
-        .optional()?)
+        .optional()?;
+    let Some(grant) = grant else { return Ok(None) };
+    let pace = History::read(&tx, &m.scope, game, version)?.and_then(|h| h.next(true));
+    tx.commit()?;
+    Ok(Some((grant, pace)))
 }
 #[cfg(test)]
 fn record(m: &Memory, game: &str, version: &str, grant: &[u8], v: &Value) -> Result<()> {
     record_with_pace(m, game, version, grant, v, None)
 }
-const RECENT_LIMIT: i64 = 12;
+use crate::rhythm::pace::LIMIT as RECENT_LIMIT;
 fn record_with_pace(
     m: &Memory,
     game: &str,

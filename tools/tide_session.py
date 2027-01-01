@@ -87,6 +87,42 @@ def lifecycle(ps, root, dist, broker, cmd):
     print('PASS Tide Rescue 1.0 -> 1.1 -> 1.0 -> 1.1, restored both policies and reports', flush=True)
 
 
+def pilot(scope, broker, cmd, lanes, expected=None, prior=None, takeover=False, revoke=False, trained=False):
+    session = Session(scope, broker)
+    def scene(word):
+        time.sleep(.08)
+        session.call('战场感知')
+        return session.wait(word)
+    try:
+        session.call('陪我玩潮汐救援')
+        start = session.wait('基础策略' if expected is None and not trained else '已载入训练策略')
+        assert ('默认配合' if prior is None else f'换道节奏 {prior}%') in start, start
+        send = controls(session)
+        if takeover:
+            send(72)
+            assert '仍由你决定' in scene('建议直升机')
+            send(113)
+            scene('手动接管')
+            send(113)
+            scene('搭档已接手')
+        for i, lane in enumerate(lanes):
+            send(48+lane, click=i % 2 == 0)
+            if i == 5 and revoke:
+                scene('本回合')
+                cmd(scope, '关闭陪玩学习')
+                cmd(scope, '开启陪玩学习')
+            time.sleep(.025)
+        result = session.wait('再来一次')
+        print(scope, start, result, flush=True)
+        if expected is not None:
+            assert f'共 {expected} 分' in result, result
+        if takeover:
+            assert '含接管，不采样' in result
+        scene('再来一次')  # querying a finished game must never double count
+        return result
+    finally:
+        session.close()
+
 def exercise(broker, profile, cmd, chart):
     def rows(owner):
         with closing(sqlite3.connect(profile/'play/profiles.sqlite3')) as db:
@@ -94,39 +130,7 @@ def exercise(broker, profile, cmd, chart):
                 WHERE scope=? AND driver='tide-rescue' ORDER BY round_no""", (owner,)).fetchall()
 
     def play(lanes, expected=None, prior=None, takeover=False, revoke=False):
-        session = Session(scope, broker)
-        def scene(word):
-            time.sleep(.08)
-            session.call('战场感知')
-            return session.wait(word)
-        try:
-            session.call('陪我玩潮汐救援')
-            start = session.wait('基础策略' if expected is None else '已载入训练策略')
-            assert ('默认配合' if prior is None else f'换道节奏 {prior}%') in start, start
-            send = controls(session)
-            if takeover:
-                send(72)
-                assert '仍由你决定' in scene('建议直升机')
-                send(113)
-                scene('手动接管')
-                send(113)
-                scene('搭档已接手')
-            for i, lane in enumerate(lanes):
-                send(48+lane, click=i % 2 == 0)
-                if i == 5 and revoke:
-                    scene('本回合')
-                    cmd(scope, '关闭陪玩学习')
-                    cmd(scope, '开启陪玩学习')
-                time.sleep(.025)
-            result = session.wait('再来一次')
-            print(scope, start, result, flush=True)
-            if expected is not None:
-                assert f'共 {expected} 分' in result, result
-            if takeover:
-                assert '含接管，不采样' in result
-            scene('再来一次')  # querying a finished game must never double count
-        finally:
-            session.close()
+        return pilot(scope,broker,cmd,lanes,expected,prior,takeover,revoke)
 
     for scope, lanes, rate, base, adjusted in [
         ('whale/fixture', [1]*7+[3]*5, 9, 96, 98),

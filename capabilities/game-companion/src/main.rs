@@ -337,6 +337,7 @@ impl App {
             "开启战斗同步" | "关闭战斗同步" | "战斗习惯" | "忘记战斗习惯" => {
                 db.battle_command(s)?
             }
+            "开启快速跟随" | "关闭快速跟随" => db.play_command(s)?,
             "开启陪玩学习" | "关闭陪玩学习" | "忘记陪玩习惯" | "陪玩习惯" => {
                 if !db.learns_play()? {
                     t.stop_learning()

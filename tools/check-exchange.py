@@ -179,6 +179,14 @@ def exercise_mailbox():
 
 def main():
     install()
+    if '--drift' in sys.argv:
+        from pace_session import exercise
+        ps('play','adapters','Install','tide-rescue')
+        exercise(root,profile,base/'dist',broker,native,'--upgrade' in sys.argv)
+        ps('play','adapters','Uninstall','tide-rescue')
+        for plugin in ('play','tools'):
+            ps(plugin,'register','Uninstall')
+        return
     if '--tide' in sys.argv:
         from tide_session import exercise, lifecycle
         if '--upgrade' in sys.argv:

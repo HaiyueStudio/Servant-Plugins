@@ -6,6 +6,7 @@ use crate::{
 };
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
+pub(crate) mod pace;
 pub const PACE_MIN_ROUNDS: i64 = 2;
 pub const PACE_MIN_TREND: i64 = 60;
 pub const SCHEMA:&str="CREATE TABLE IF NOT EXISTS play_opt(scope TEXT PRIMARY KEY);
@@ -18,6 +19,8 @@ CREATE TABLE IF NOT EXISTS pace_recent(
 CREATE TRIGGER IF NOT EXISTS forget_recent AFTER DELETE ON driver_pace BEGIN
     DELETE FROM pace_recent WHERE scope=old.scope AND driver=old.driver AND version=old.version;
 END;
+CREATE TABLE IF NOT EXISTS pace_follow(scope TEXT PRIMARY KEY);
+CREATE TRIGGER IF NOT EXISTS revoke_follow AFTER DELETE ON play_opt BEGIN DELETE FROM pace_follow WHERE scope=old.scope; END;
 CREATE TABLE IF NOT EXISTS pace_grant(scope TEXT PRIMARY KEY,grant_id BLOB);
 CREATE TRIGGER IF NOT EXISTS revoke_pace AFTER DELETE ON play_opt BEGIN DELETE FROM pace_grant WHERE scope=old.scope; END;
 CREATE TABLE IF NOT EXISTS play_team(scope TEXT NOT NULL,game TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(scope,game));
@@ -84,6 +87,19 @@ impl Memory {
                     .execute("DELETE FROM play_share WHERE scope=?", [&self.scope])?;
                 return Ok("已停止在聊天中引用陪玩习惯。".into());
             }
+            "开启快速跟随" => {
+                self.db.execute(
+                    "INSERT OR IGNORE INTO pace_follow SELECT scope FROM play_opt WHERE scope=?",
+                    [&self.scope],
+                )?;
+                if !self.learns_play()? {
+                    return Ok("请先开启陪玩学习。快速跟随仍关闭。".into());
+                }
+            }
+            "关闭快速跟随" => {
+                self.db
+                    .execute("DELETE FROM pace_follow WHERE scope=?", [&self.scope])?;
+            }
             "开启陪玩学习" => {
                 self.db
                     .execute("INSERT OR IGNORE INTO play_opt VALUES(?)", [&self.scope])?;
@@ -104,38 +120,60 @@ impl Memory {
             }
             _ => {}
         }
+        let tx = self.db.unchecked_transaction()?;
         let enabled = self.learns_play()?;
-        let mut text = if enabled {
+        let text = if enabled {
             "跨局学习已开启，从新开游戏起更新。"
+        } else if cmd == "关闭陪玩学习" {
+            "跨局学习已关闭，保留已有偏好。"
         } else {
             "跨局学习已关闭，单局内仍可调整。"
         };
-        if cmd == "关闭陪玩学习" {
-            text = "跨局学习已关闭，保留已有偏好。";
+        let fast: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pace_follow WHERE scope=?)",
+            [&self.scope],
+            |r| r.get(0),
+        )?;
+        let mut summary = if enabled && fast {
+            "\n快速跟随已开启，只影响下次开局。节奏更接近不保证胜率提高。".to_string()
+        } else if enabled {
+            "\n快速跟随已关闭，使用长期节奏。可用 /play 开启快速跟随 试用。".to_string()
+        } else {
+            String::new()
+        };
+        {
+            let mut stmt = tx.prepare(
+                "SELECT driver,version FROM driver_pace WHERE scope=? ORDER BY rowid DESC LIMIT 5",
+            )?;
+            for key in stmt.query_map([&self.scope], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })? {
+                let (game, version) = key?;
+                let Some(h) = pace::History::read(&tx, &self.scope, &game, &version)? else {
+                    continue;
+                };
+                let state = if !enabled {
+                    "已停用".into()
+                } else if h.invalid {
+                    "记录异常，恢复默认".into()
+                } else if let Some(rate) = h.next(enabled) {
+                    if rate != h.baseline {
+                        format!("可用于新局，近期调整至 {rate}")
+                    } else {
+                        "可用于新局".into()
+                    }
+                } else if h.rounds < PACE_MIN_ROUNDS {
+                    "观察中".into()
+                } else {
+                    "恢复默认".into()
+                };
+                summary.push_str(&format!(
+                    "\n{game} v{version} · {} 局 · 节奏 {} · 成功趋势 {}% · {state}",
+                    h.rounds, h.baseline, h.trend
+                ));
+            }
         }
-        let mut stmt=self.db.prepare("SELECT driver,rounds,pace,success,version FROM driver_pace WHERE scope=? ORDER BY rowid DESC LIMIT 5")?;
-        let mut summary = String::new();
-        for r in stmt.query_map([&self.scope], |row| {
-            let rounds = row.get::<_, i64>(1)?;
-            let trend = row.get::<_, i64>(3)?;
-            let state = if !enabled {
-                "已停用"
-            } else if rounds < PACE_MIN_ROUNDS {
-                "观察中"
-            } else if trend < PACE_MIN_TREND {
-                "恢复默认"
-            } else {
-                "可用于新局"
-            };
-            Ok(format!(
-                "\n{} v{} · {rounds} 局 · 节奏 {} · 成功趋势 {trend}% · {state}",
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, i64>(2)?
-            ))
-        })? {
-            summary.push_str(&r?);
-        }
+        tx.commit()?;
         Ok(format!(
             "{}{}{}",
             text,
