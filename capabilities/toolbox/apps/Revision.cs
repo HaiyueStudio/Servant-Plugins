@@ -152,16 +152,12 @@ internal static partial class App {
         bool sheet=Path.GetExtension(plan.Source).Equals(".xlsx",StringComparison.OrdinalIgnoreCase);
         if(!sheet&&!Path.GetExtension(plan.Source).Equals(".docx",StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("仅接收 DOCX 或 XLSX 文件。");
-        var parts=ReadPackage(original);
         string key=sheet?"xl/worksheets/sheet1.xml":"word/document.xml";
-        if(!parts.ContainsKey(key))throw new InvalidDataException("未找到对应的正文或工作表。");
-        var root=XmlPart(parts[key]);
         string main=sheet?"xl/workbook.xml":key;
         string kind=sheet?"spreadsheetml.sheet.main":"wordprocessingml.document.main";
-        var types=XmlPart(parts["[Content_Types].xml"]);
-        if(!types.Elements(CT+"Override").Any(n=>(string)n.Attribute("PartName")=="/"+main&&
-            (string)n.Attribute("ContentType")=="application/vnd.openxmlformats-officedocument."+kind+"+xml"))
-            throw new InvalidDataException("文件扩展名与内部文档类型不一致。");
+        var parts=RequireMain(original,main,kind);
+        if(!parts.ContainsKey(key))throw new InvalidDataException("未找到对应的正文或工作表。");
+        var root=XmlPart(parts[key]);
         if(sheet)UpdateSheet(parts,root,plan);else UpdateWord(root,plan);
         using(var result=new MemoryStream()){
             using(var archive=new ZipArchive(result,ZipArchiveMode.Create,true)){

@@ -18,6 +18,9 @@ fn main() {
                 "apps\\OfficeForm.cs",
                 "apps\\Revision.cs",
                 "apps\\RevisionForm.cs",
+                "apps\\Reading.cs",
+                "apps\\ReadWorkbook.cs",
+                "apps\\ReadingForm.cs",
             ],
             _ => &[],
         };

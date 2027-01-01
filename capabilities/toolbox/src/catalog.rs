@@ -122,6 +122,22 @@ pub const TOOLS: &[Tool] = &[
         "按桌面应用授权的变更生成副本"
     ),
     tool!(
+        "Office",
+        "review",
+        ["读取摘要"],
+        Ticket,
+        "read",
+        "读取已核对的正文检索或表格汇总摘要"
+    ),
+    tool!(
+        "Office",
+        "extract",
+        ["导出筛选"],
+        Ticket,
+        "create",
+        "导出已授权的筛选或分组结果到新表格"
+    ),
+    tool!(
         "Window",
         "capture",
         ["截图"],
@@ -202,7 +218,7 @@ impl Tool {
     pub fn cancel_mode(&self) -> &'static str {
         match self.op {
             "record" => "stop_and_save",
-            "inspect" => "abort",
+            "inspect" | "review" => "abort",
             _ if self.shape == Shape::Text => "abort",
             _ => "none",
         }

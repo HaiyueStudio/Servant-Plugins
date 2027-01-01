@@ -28,6 +28,20 @@ try {
         throw "Managed avatars unavailable"
     }
     "Installed $($status.providers[0].id) $($status.providers[0].version), two asset packs"
+    $broker=Join-Path $work 'tools/dist/servant-tools.exe'
+    $toolVersion=& $broker --version | Out-String
+    $catalogVersion=($catalog.plugins|Where-Object id -ceq 'tools').version
+    if($LASTEXITCODE -or $toolVersion.Trim() -cne $catalogVersion){throw 'Toolbox version mismatch'}
+    $inventory=& $broker --tool-catalog | ConvertFrom-Json
+    if($LASTEXITCODE -or $inventory.v -ne 1){throw 'Toolbox catalog unavailable'}
+    $scoped=@{'office.review'='read';'office.extract'='create';'office.revise'='copy'}
+    foreach($operation in $scoped.Keys){
+        $entry=@($inventory.tools|Where-Object id -ceq $operation)
+        if($entry.Count -ne 1 -or !$entry[0].oneUseTicket -or $entry[0].effect -cne $scoped[$operation]){
+            throw "Invalid tool authorization metadata for $operation"
+        }
+    }
+    "Verified tools $catalogVersion, $($inventory.tools.Count) operations and Office permissions"
     & "$work/tools/tools/register.ps1" Install
     & "$work/play/tools/register.ps1" Install
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash

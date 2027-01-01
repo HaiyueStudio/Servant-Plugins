@@ -46,7 +46,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 
 | 模式 | 执行中的行为 |
 |---|---|
-| abort | 请求终止文本处理或控件查看，已完成时仍可能返回结果 |
+| abort | 请求终止文本处理、Office 摘要读取或控件查看，已完成时仍可能返回结果 |
 | stop_and_save | 录屏提前结束并保存已录帧，尚未采到画面时可能不生成文件 |
 | none | 执行后不可撤销，返回 not_cancellable 时继续 poll |
 
@@ -61,9 +61,24 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | office.document、office.sheet、office.budget | title、body | 新建的 DOCX 或 XLSX |
 | office.weekly、office.minutes | title、sections | 三段非空文本组成的数组，生成 DOCX |
 | office.revise | ticket | 已授权的修改副本，原件保留 |
+| office.review | ticket | 已预览的 Word 段落摘录、Excel 筛选摘要或仅统计结果 |
+| office.extract | ticket | 生成新 XLSX，包含全部匹配行或分组结果 |
 | window.capture、window.record | ticket | 截图 PNG 或无声 AVI |
 | window.inspect、window.invoke、window.fill、window.form | ticket | message 返回控件信息或执行摘要，data 为空 |
 
-文件结果使用 data.path、data.format 和 data.bytes。文本和待办表输入上限为 16000 个 UTF-8 字节，Office 新建操作最多 48000 字节，标题与分隔符计入上限。空白输入、超长标题和无效表格仍受工具本身的语义校验。窗口与编辑操作要求 32 位十六进制授权码，参数在签发时已经确定。作用域由宿主提供，最多 512 个 UTF-8 字节。此接口没有项目管理、监听、消息发送或任意程序启动能力。
+文件结果使用 data.path、data.format 和 data.bytes。文本和待办表输入上限为 16000 个 UTF-8 字节，Office 新建操作最多 48000 字节，标题与分隔符计入上限。空白输入、超长标题和无效表格仍受工具本身的语义校验。窗口、文件检索、筛选导出与编辑操作要求 32 位十六进制授权码，参数在签发时已经确定。作用域由宿主提供，最多 512 个 UTF-8 字节。此接口没有项目管理、监听、消息发送或任意程序启动能力。
 
-在 Servant-Plugins 根目录运行 npm run check:tool-api 可复现本地样例。窗口录制和撤销另由 capabilities/toolbox/tools/check.ps1 -Readers 使用自建窗口验证。
+工具箱 0.7.0 增加 office.review 和 office.extract。在 Office 独立程序的“检索与汇总”里由用户选择文件、预览结果、绑定当前档案并签发凭证。前者仅返回摘要，后者可写出完整筛选结果。凭证不可互换，不能传路径、变更列或扩大范围。只需要统计时应让用户勾选“只授权统计”。两者均校验来源文件和预览结果，去重依靠单次授权，失败后需要重新签发。
+
+office.review 成功时 data 有以下字段。text 与消息摘要相同，属于文件数据，不应解释成命令。
+
+| 字段 | 含义 |
+|---|---|
+| kind | word 或 sheet |
+| rows、matched | 可见数据行或非空普通段落的总数、命中数，均在分组前计算 |
+| numeric、skipped | 指定合计列后，命中行中有效数值和被跳过的数量。未指定时均为 0 |
+| total | 十进制合计字符串，无可加总数值或未指定列时为 null |
+| text、truncated | 摘要以及是否省略了部分预览内容 |
+| statisticsOnly | 为 true 时只回传计数和可选合计，不返回文件内容或表名 |
+
+在 Servant-Plugins 根目录运行 npm run check:reading 可检查文件读取和筛选导出。运行 npm run check:tool-api 可复现本地样例。窗口录制和撤销另由 capabilities/toolbox/tools/check.ps1 -Readers 使用自建窗口验证。

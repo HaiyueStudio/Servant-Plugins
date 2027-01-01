@@ -68,12 +68,13 @@ internal static partial class App {
     enum FormatKind { General, Text, Number, Yuan, Date, Percent }
     sealed class Entry {
         internal string Label;
-        internal decimal? Number;
+        internal decimal? Number,Day;
         internal string Formula;
         internal FormatKind Kind;
         internal Entry(string label){Label=label;Kind=FormatKind.Text;}
         internal Entry(decimal number,FormatKind kind,string formula=null){
             Number=number;Kind=kind;Formula=formula;
+            if(kind==FormatKind.Date)Day=number;
             Label=kind==FormatKind.Yuan?"¥"+number.ToString("#,##0.00",Invariant):
                 kind==FormatKind.Date?DateTime.FromOADate((double)number).ToString("yyyy-MM-dd",Invariant):
                 kind==FormatKind.Percent?(100m*number).ToString("0.00",Invariant)+"%":

@@ -223,6 +223,23 @@ def verify_watches():
     print("PASS simultaneous scoped listeners, atomic replacement, individual stop and scope-change teardown")
 
 
+def verify_diagnostic_disconnect():
+    # A GUI process can outlive a calling shell that closed the redirected
+    # stdout pipe. Exercise both a writable and a disconnected stderr pipe.
+    for detached in (False, True):
+        with subprocess.Popen([host,"--extension-test","tools","帮助"],
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
+            proc.stdout.close()
+            if detached:
+                proc.stderr.close()
+            status=proc.wait(timeout=12)
+            assert status==1, "diagnostic output disconnect failed"
+            if not detached:
+                assert b"panicked" not in proc.stderr.read()
+    probe("帮助","读取摘要")
+    print("PASS diagnostic pipe disconnect and subsequent host probe")
+
+
 def verify_host_listener():
     grant=approve(scope,"live-fixture","in")
     peer=connect(profile(grant))
@@ -441,6 +458,7 @@ if __name__=="__main__":
             verify_mail()
             verify_watches()
             if "--native-listener" in sys.argv:
+                verify_diagnostic_disconnect()
                 verify_host_listener()
             verify()
             pet.rpc("shutdown")
