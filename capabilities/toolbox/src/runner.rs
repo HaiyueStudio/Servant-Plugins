@@ -17,12 +17,14 @@ use std::{
 pub enum Stopped {
     Cancelled,
     Timeout,
+    Unverified(String),
 }
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Cancelled => "已取消工具",
-            Self::Timeout => "已中止超时工具",
+            Self::Timeout => "已中止超时工具，请检查操作是否生效",
+            Self::Unverified(message) => message,
         })
     }
 }
@@ -32,6 +34,8 @@ impl std::error::Error for Stopped {}
 #[serde(deny_unknown_fields)]
 pub struct Reply {
     ok: bool,
+    #[serde(default)]
+    uncertain: bool,
     pub message: String,
     pub data: Value,
 }
@@ -165,6 +169,9 @@ fn launch(tool: &Tool, scope: &str, arg: &str, cancel: Option<&AtomicBool>) -> R
     ensure!(bytes.len() <= limit as usize, "工具返回过长");
     let reply: Reply = serde_json::from_slice(&bytes)?;
     ensure!(reply.message.len() <= 16384, "工具摘要过长");
+    if reply.uncertain {
+        return Err(Stopped::Unverified(reply.message).into());
+    }
     ensure!(reply.ok, "{}", reply.message);
     ensure!(status.success(), "工具异常退出");
     Ok(reply)

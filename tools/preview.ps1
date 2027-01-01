@@ -49,7 +49,15 @@ try {
             throw "Invalid chart creation metadata for $operation"
         }
     }
-    "Verified tools $catalogVersion, $($inventory.tools.Count) operations and Office permissions"
+    foreach($operation in 'window.check','window.select'){
+        $entry=@($inventory.tools|Where-Object id -ceq $operation)
+        if($entry.Count -ne 1 -or !$entry[0].oneUseTicket -or $entry[0].effect -cne 'interact' -or
+            $entry[0].cancel -cne 'none' -or $entry[0].inputSchema.additionalProperties -or
+            ($entry[0].inputSchema.required|Join-String -Separator ',') -cne 'ticket'){
+            throw "Invalid window authorization metadata for $operation"
+        }
+    }
+    "Verified tools $catalogVersion, $($inventory.tools.Count) operations, Office and window permissions"
     & "$work/tools/tools/register.ps1" Install
     & "$work/play/tools/register.ps1" Install
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash

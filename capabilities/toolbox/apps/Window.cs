@@ -31,8 +31,8 @@ internal static partial class App {
         try{SetProcessDpiAwarenessContext(new IntPtr(-4));}
         catch(EntryPointNotFoundException){SetProcessDPIAware();}
     }
-    static readonly string[] actions={"capture","record","inspect","invoke","fill","form"};
-    static readonly string[] labels={"截图","录屏","查看控件","点击","填写","填表"};
+    static readonly string[] actions={"capture","record","inspect","invoke","fill","form","check","select"};
+    static readonly string[] labels={"截图","录屏","查看控件","点击","填写","填表","设置勾选","下拉选择"};
     static string Title(IntPtr h){
         var text=new StringBuilder(512);
         int n=GetWindowText(h,text,text.Capacity);
@@ -50,7 +50,7 @@ internal static partial class App {
             return copy;
         }
         internal void ClearRegion(){Area=Layout=Masks=null;}
-        public string Name,Op,Args;
+        public string Name,Op,Args,ChoiceSeal;
         public override string ToString(){return Name+"    ·    "+Pid;}
         public IntPtr Check(){
             IntPtr h=new IntPtr(Window);
@@ -81,12 +81,13 @@ internal static partial class App {
             VerifyLayout(target,h);
             MasksFor(target,new Size(target.Layout[0],target.Layout[1]));
         }
+        if(IsChoice(op)&&String.IsNullOrEmpty(target.ChoiceSeal))throw new InvalidOperationException("请先核对控件状态。");
         target.Op=ExpectedOp(target,op);target.Args=args.Trim();
         return IssueScoped(target,scope);
     }
     static string Perform(string op,string arg,string scope){
         DpiAware();
-        if(!actions.Contains(op)||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
+        if((!actions.Contains(op)&&!PickerOp(op)&&op!="review-check"&&op!="review-select")||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
         Ticket t=RedeemOnce<Ticket>(arg,scope);
         if(t.Op!=ExpectedOp(t,op))throw new InvalidOperationException("授权动作不符。");
         t.Op=op;
@@ -143,9 +144,13 @@ internal static partial class App {
             return String.Format("{0}已保存 {1:0.##} 秒无声录像 · {2} 帧 · {3} fps{4}  {5}",
                 frames==seconds*fps?"":"提前停止，",frames/(double)fps,frames,fps,MaskNote(t),file);
         }
+        if(PickerOp(t.Op))return DiscoverChoices(t);
+        if(IsChoice(t.Op)||t.Op.StartsWith("review-"))return ExecuteChoice(t);
         var root=AutomationElement.FromHandle(h);
         var controls=root.FindAll(TreeScope.Descendants,new OrCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.CheckBox),
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ComboBox),
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit)));
         if(controls.Count>250)throw new InvalidOperationException("控件太多，请选择更小的窗口。");
         if(t.Op=="fill"||t.Op=="form")return ApplyFields(t,root,controls);
@@ -158,7 +163,7 @@ internal static partial class App {
             string name=c.Name;
             if(String.IsNullOrWhiteSpace(name)||name.Length>80||name.Any(Char.IsControl))continue;
             bool button=c.ControlType==ControlType.Button;
-            names.Add((button?"按钮 ":"输入框 ")+name);
+            names.Add((button?"按钮 ":c.ControlType==ControlType.CheckBox?"复选框 ":c.ControlType==ControlType.ComboBox?"下拉框 ":"输入框 ")+name);
             if(name==parts[0].Trim()&&button==(t.Op=="invoke"))matches.Add(element);
         }
         t.Check();
@@ -166,7 +171,10 @@ internal static partial class App {
         if(matches.Count!=1)throw new InvalidOperationException("需要唯一且可用的同名控件。");
         var el=matches[0];object pattern;
         if(t.Op=="invoke"&&el.TryGetCurrentPattern(InvokePattern.Pattern,out pattern)){
-            t.Check();((InvokePattern)pattern).Invoke();return "已调用按钮 "+parts[0];
+            t.Check();
+            try{((InvokePattern)pattern).Invoke();}
+            catch(Exception){throw new UnverifiedAction();}
+            return "已调用按钮 "+parts[0];
         }
         throw new InvalidOperationException("控件不支持此操作。");
     }
@@ -217,6 +225,7 @@ internal static partial class App {
                 p.StandardInput.Close();
                 if(!p.WaitForExit(op=="record"?35000:6000)){
                     p.Kill();
+                    if(IsChoice(op)||op=="fill"||op=="form"||op=="invoke")throw new UnverifiedAction();
                     throw new TimeoutException("目标应用响应超时，已终止本次工具。");
                 }
                 if(!read.Wait(1500))throw new TimeoutException("工具结果未送达。");
@@ -240,6 +249,10 @@ internal static partial class App {
     }
     static Form Desktop(){return WindowForm(ListTargets);}
     internal static Form WindowForm(Func<IntPtr,IEnumerable<Ticket>> choices){
+        return WindowForm(choices,(owner,message)=>MessageBox.Show(owner,message,"确认本次动作",MessageBoxButtons.OKCancel,
+            MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK);
+    }
+    internal static Form WindowForm(Func<IntPtr,IEnumerable<Ticket>> choices,Func<Form,string,bool> confirm){
         var f=Panel("窗口助手",617);
         var binding=ScopeField(f,532);
         var windows=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,66,456,31,"");
@@ -268,7 +281,9 @@ internal static partial class App {
             bool recording=ops.SelectedIndex==1;
             details.Visible=!recording;
             duration.Visible=durationLabel.Visible=fps.Visible=fpsLabel.Visible=recording;
-            help.Text=new[]{"仅保存所选窗口，不捕获整个桌面。","时长 1–30 秒，每秒 4–15 帧。录制时可停止，保留已录画面。","读取按钮和输入框名称，不读取内容。","请输入唯一的按钮名。请检查点击的后果。","输入 控件名 | 内容，将替换该输入框已有文本。","输入 姓名 | 小鲸；城市 | 杭州。最多 6 项，逐项核对，不提交。"}[ops.SelectedIndex];
+            help.Text=new[]{"仅保存所选窗口，不捕获整个桌面。","时长 1–30 秒，每秒 4–15 帧。录制时可停止，保留已录画面。","读取可用的按钮、输入框、复选框和下拉框名称，不读取内容。","请输入唯一的按钮名。请检查点击的后果。","输入 控件名 | 内容，将替换该输入框已有文本。","输入 姓名 | 小鲸；城市 | 杭州。最多 6 项，逐项核对，不提交。",
+                "输入 复选框名 | 选中 或 复选框名 | 取消。先核对当前状态，不重复切换。",
+                "输入 下拉框名 | 选项名。核对选项和现态，仅支持收起的不可输入单选框。"}[ops.SelectedIndex];
         };
         var result=Place(f,new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical},24,377,570,113,"");
         Place(f,new Label(),24,498,575,33,"指令仅可使用一次，2 分钟后失效。录制时可输入 /tools 停止录屏。");
@@ -278,6 +293,7 @@ internal static partial class App {
         var stop=ButtonAt(f,"停止并保存",362,272,150);
         var revoke=ButtonAt(f,"撤销授权",362,272,150);
         string lastCode=null;
+        stop.Visible=false;
         revoke.BringToFront();
         revoke.Enabled=false;
         revoke.Click+=(o,e)=>{
@@ -286,6 +302,8 @@ internal static partial class App {
         };
         var crop=ButtonAt(f,"选区与遮挡",24,211,122);
         var reset=ButtonAt(f,"重置范围",155,211,122);
+        var choose=ButtonAt(f,"选取控件",24,211,135);
+        var hint=Place(f,new Label(),174,218,420,45,"可从所选窗口读取名称。选取后仍需确认操作。");
         var selection=Place(f,new Label(),291,218,305,42,"");
         var clock=new Stopwatch();
         var timer=new System.Windows.Forms.Timer{Interval=200};
@@ -297,12 +315,29 @@ internal static partial class App {
         Action syncArea=()=>{
             var chosen=windows.SelectedItem as Ticket;
             bool enabled=chosen!=null&&ops.SelectedIndex<=1;
+            bool picking=ops.SelectedIndex>=0&&IsChoice(actions[ops.SelectedIndex]);
+            choose.Visible=hint.Visible=picking;
+            choose.Enabled=picking&&!running&&chosen!=null;
+            crop.Visible=reset.Visible=selection.Visible=!picking;
             crop.Enabled=enabled&&!running;
             reset.Enabled=enabled&&!running&&chosen.Area!=null;
             selection.Text=!enabled?"":chosen.Area==null?"捕获范围    整个窗口":
                 String.Format("{0} × {1} 像素{2}",chosen.Area[4],chosen.Area[5],MaskNote(chosen));
         };
-        windows.SelectedIndexChanged+=(o,e)=>syncArea();
+        choose.Click+=(o,e)=>{
+            var t=windows.SelectedItem as Ticket;
+            if(t==null||running||!IsChoice(actions[ops.SelectedIndex]))return;
+            using(var picker=ChoicePicker(t.Copy(),actions[ops.SelectedIndex])){
+                if(picker.ShowDialog(f)==DialogResult.OK){
+                    details.Text=(string)picker.Tag;
+                    status.Text="已带回目标值，尚未操作或授权。";
+                }
+            }
+        };
+        windows.SelectedIndexChanged+=(o,e)=>{
+            if(ops.SelectedIndex>=0&&IsChoice(actions[ops.SelectedIndex]))details.Clear();
+            syncArea();
+        };
         ops.SelectedIndexChanged+=(o,e)=>syncArea();
         syncArea();
         Action discardPrevious=()=>{
@@ -356,8 +391,23 @@ internal static partial class App {
                         var changes=ParseFields(args,op=="form");
                         if(changes.Count>1&&args.Length>600)throw new InvalidDataException("多项填写请将总长度限制在 600 字以内，以便核对。");
                     }
-                    if(ops.SelectedIndex>=3&&MessageBox.Show(f,"目标窗口 "+t.Name+"\n"+ops.Text+" "+args,"确认本次动作",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-                    string code=Issue(t,op,args,b==authorize?binding.Text:"");
+                    string scope=b==authorize?binding.Text:"";
+                    if(ops.SelectedIndex>=3&&t.Name.Any(c=>Char.IsControl(c)||Char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format))
+                        throw new InvalidOperationException("窗口标题含控制字符，无法核对。");
+                    string prompt="目标窗口 "+t.Name+"   ·   "+t.Pid+"\n"+ops.Text+" "+args;
+                    if(IsChoice(op)){
+                        running=true;syncArea();
+                        t=t.Copy();
+                        foreach(var c in new Control[]{run,authorize,revoke,ops,refresh,windows,duration,fps,details,binding})c.Enabled=false;
+                        status.Text="正在核对控件、选项与当前状态…";
+                        t.ChoiceSeal=await Task.Run(()=>PrepareChoice(t,op,args));
+                        if(close)return;
+                        prompt+=t.ChoiceSeal.StartsWith("same.")?"\n已符合要求。只核对，不更改。":
+                            "\n将变更一次并回读。目标程序可能自动保存或联动其他控件。";
+                        prompt+=b==authorize?"\n授权范围 "+(scope.Length==0?"任意持码档案":scope):"\n由窗口助手直接执行。";
+                    }
+                    if(ops.SelectedIndex>=3&&!confirm(f,prompt)){status.Text="已取消本次动作。";return;}
+                    string code=Issue(t,op,args,scope);
                     if(b==authorize){
                         Revoke(lastCode);
                         lastCode=code;
@@ -369,7 +419,7 @@ internal static partial class App {
                         foreach(var c in new Control[]{run,authorize,ops,refresh,windows,duration,fps,details})c.Enabled=false;
                         if(op=="record"){
                             signal=new EventWaitHandle(false,EventResetMode.ManualReset,EventName(code));
-                            revoke.Visible=false;stop.Enabled=true;
+                            revoke.Visible=false;stop.Visible=true;stop.Enabled=true;
                         }
                         result.Text="";clock.Restart();timer.Start();
                         result.Text=await Task.Run(()=>Worker(op,code,"desktop"));
@@ -380,9 +430,9 @@ internal static partial class App {
                 finally{
                     running=false;syncArea();timer.Stop();clock.Stop();
                     if(signal!=null){signal.Dispose();signal=null;}
-                    stop.Enabled=false;revoke.Visible=true;
+                    stop.Enabled=false;stop.Visible=false;revoke.Visible=true;
                     foreach(var c in new Control[]{run,authorize,ops,refresh,windows,duration,fps})c.Enabled=true;
-                    details.Enabled=ops.SelectedIndex>=3;
+                    details.Enabled=ops.SelectedIndex>=3;binding.Enabled=true;revoke.Enabled=lastCode!=null;
                     if(close)f.Close();
                 }
             };

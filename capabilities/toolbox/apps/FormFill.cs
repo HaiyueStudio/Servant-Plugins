@@ -90,9 +90,11 @@ internal static partial class App {
                 }
             }
         }catch(Exception){
-            throw new InvalidOperationException(String.Format(
+            string message=String.Format(
                 "第 {0} 项{1}失败。已尝试写入 {2}/{3} 项，后续操作已停止。请核查表单，未自动回滚或提交。",
-                checking+1,phase,attempted,changes.Count));
+                checking+1,phase,attempted,changes.Count);
+            if(attempted>0)throw new UnverifiedAction(message);
+            throw new InvalidOperationException(message);
         }
         ReplyData=new {verified=changes.Count,submitted=false};
         return String.Format("已填写并核对 {0} 项，未提交。",changes.Count);

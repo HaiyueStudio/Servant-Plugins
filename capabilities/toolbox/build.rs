@@ -12,6 +12,8 @@ fn main() {
             "Projects" => &["apps\\Mailbox.cs"],
             "Window" => &[
                 "apps\\Movie.cs",
+                "apps\\Choice.cs",
+                "apps\\ChoicePicker.cs",
                 "apps\\FormFill.cs",
                 "apps\\Region.cs",
                 "apps\\Privacy.cs",

@@ -109,9 +109,15 @@ internal static partial class App {
     static Button ButtonAt(Form f,string name,int x,int y,int width) {
         return Place(f,new Button{FlatStyle=FlatStyle.Flat,ForeColor=Color.White,BackColor=Color.FromArgb(13,113,101)},x,y,width,39,name);
     }
-    static void Respond(bool ok,string msg) {
+    sealed class UnverifiedAction:InvalidOperationException {
+        internal UnverifiedAction(string description):base(description){}
+        internal UnverifiedAction():base("已尝试操作，无法核对最终状态。请检查目标应用，不要自动重试。"){}
+    }
+    static void Respond(bool ok,string msg,bool uncertain=false) {
         var writer=new JavaScriptSerializer {MaxJsonLength=131072,RecursionLimit=8};
-        var data=Utf8.GetBytes(writer.Serialize(new {ok=ok,message=msg,data=ok?ReplyData:null})+"\n");
+        var result=new Dictionary<string,object>{{"ok",ok},{"message",msg},{"data",ok?ReplyData:null}};
+        if(uncertain)result.Add("uncertain",true);
+        var data=Utf8.GetBytes(writer.Serialize(result)+"\n");
         try{using(var s=Console.OpenStandardOutput())s.Write(data,0,data.Length);}
         catch(IOException){} // The caller may already have ended the session.
     }
@@ -136,6 +142,6 @@ internal static partial class App {
                 Respond(true,Perform((string)input["op"],(string)input["arg"],scope));
             }
             return 0;
-        }catch(Exception e){ Respond(false,e.Message.Substring(0,Math.Min(e.Message.Length,400)));return 1; }
+        }catch(Exception e){ Respond(false,e.Message.Substring(0,Math.Min(e.Message.Length,400)),e is UnverifiedAction);return 1; }
     }
 }

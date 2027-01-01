@@ -209,6 +209,22 @@ pub const TOOLS: &[Tool] = &[
         "interact",
         "写入一组获准的输入框"
     ),
+    tool!(
+        "Window",
+        "check",
+        ["设置勾选"],
+        Ticket,
+        "interact",
+        "核对并设置一项复选框状态，不重复切换"
+    ),
+    tool!(
+        "Window",
+        "select",
+        ["下拉选择"],
+        Ticket,
+        "interact",
+        "按确切名称选择已授权的单选下拉项并核对"
+    ),
 ];
 
 #[derive(Deserialize)]

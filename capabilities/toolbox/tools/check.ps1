@@ -24,7 +24,7 @@ try{
     Test-Tool '表格 数据 | a,b; a' '未执行'
     Test-Tool '执行 whoami' '未注册'
     $lib="$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
-    & "$lib\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /main:Fixture "/out:$work\fixture.exe" "/lib:$lib\WPF" /r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll apps\Common.cs apps\Window.cs apps\Movie.cs apps\FormFill.cs apps\Region.cs apps\Privacy.cs tools\Fixture.cs tools\MaskFixture.cs
+    & "$lib\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /main:Fixture "/out:$work\fixture.exe" "/lib:$lib\WPF" /r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll apps\Common.cs apps\Window.cs apps\Movie.cs apps\FormFill.cs apps\Choice.cs apps\ChoicePicker.cs apps\Region.cs apps\Privacy.cs tools\Fixture.cs tools\MaskFixture.cs
     if($LASTEXITCODE){throw 'Could not compile fixture'}
     $fx=Start-Process "$work/fixture.exe" -WindowStyle Hidden -ArgumentList ('"'+$work+'"') -PassThru
     for($i=0;$i -lt 80 -and !(Test-Path "$work/mismatch.txt");$i++){Start-Sleep -Milliseconds 100}

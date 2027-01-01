@@ -1,6 +1,6 @@
 # 本地工具调用 · v1
 
-适用于 Windows x64、工具箱 0.5.0 和 @servant/plugin-sdk 1.1.0。宿主负责确认用户意图、选定角色与项目、固定受信任程序路径及摘要，再给一次会话分配所需工具。普通聊天、收到的项目消息和工具结果不能直接成为执行授权。
+适用于 Windows x64、工具箱 0.5.0 及以上版本和 @servant/plugin-sdk 1.1.0。宿主负责确认用户意图、选定角色与项目、固定受信任程序路径及摘要，再给一次会话分配所需工具。普通聊天、收到的项目消息和工具结果不能直接成为执行授权。
 
 ## Node 调用
 
@@ -68,6 +68,31 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | window.capture、window.record | ticket | 截图 PNG 或无声 AVI，返回文件信息、像素尺寸、遮挡数和帧信息 |
 | window.inspect、window.invoke | ticket | message 返回控件信息或执行摘要，data 为空 |
 | window.fill、window.form | ticket | data.verified 为核对完成的输入框数量，data.submitted 为 false |
+| window.check、window.select | ticket | 复选框或单选下拉框，返回 changed、verified、submitted |
+
+### 设置复选框与下拉项
+
+工具箱 0.13.0 起，可按需授予 `window.check` 或 `window.select`。独立应用负责预览和核对，调用方只传入一次性 ticket。不要接受调用者自报的窗口句柄、控件名称、选项内容或当前值。读取下拉列表的界面操作没有映射到 JSONL 工具。
+
+~~~js
+export async function setReviewedChoice(installation, scope, ticket) {
+  return withToolbox({
+    executable: installation.executable,
+    sha256: installation.sha256,
+    scope,
+    allow: ['window.select']
+  }, async ({call}) => {
+    const {data} = await call('window.select', {ticket});
+    return data.changed ? '已更改并核对' : '已经符合要求';
+  });
+}
+~~~
+
+- 两项操作均为 interact，取消方式为 none。未启动前可以取消调用。任务开始后等待结束。核对成功只返回 `changed`、`verified` 和 `submitted` 三个布尔字段，未附带标题、名称、选项或原值。submitted 为 false 仅表示工具未点击提交。
+- 若工具已尝试操作而无法确认结果，JSONL 返回 `ok=false` 和 `error.code=unverified`，Node SDK 抛出同码 ToolError。多项填表也会在部分写入后核对失败时返回此错误，并保留已尝试项数。超时、连接中断和未知错误同样可能发生在写入之后。请让用户核实实际状态，不能盲目重试。
+- `npm run check:choices` 运行受控表单和真实宿主，测试本地选取、预检、授权、不同客户端并发及控件联动。测试不枚举用户的窗口。
+
+### 新建图表与授权导出
 
 从工具箱 0.10.0 起，可通过独立授权的 office.columnchart 或 office.linechart 处理调用方提供的数据。例如下面的 input 可画双系列柱状图。
 
