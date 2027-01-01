@@ -1,7 +1,7 @@
 import check from 'node:assert/strict';
 import './world-graph.js';
 import './horizon.js';
-import './cube-lab.js';
+import '../../../games/rubiks-cube/src/cube-lab.js';
 import './expedition.js';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';

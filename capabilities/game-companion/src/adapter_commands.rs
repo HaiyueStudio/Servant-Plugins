@@ -160,3 +160,34 @@ mod tests {
         }
     }
 }
+
+/// Only a developer-started instance may launch the workspace compiler.
+/// Never accept paths, flags, source text or package scripts from chat.
+pub fn forge(slug: &str) -> Result<std::process::Child> {
+    let path = PathBuf::from(
+        std::env::var_os("SERVANT_PLUGIN_WORKSPACE")
+            .context("开发模式未开启，需指定可信 Servant-Plugins 工作区")?,
+    );
+    ensure!(
+        path.is_absolute() && path.join("tools/forge.mjs").is_file(),
+        "开发工作区不可用"
+    );
+    ensure!(
+        (1..=48).contains(&slug.len())
+            && !slug.starts_with('-')
+            && slug
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        "游戏标识无效"
+    );
+    let mut cmd = Command::new("node");
+    cmd.current_dir(&path)
+        .arg(path.join("tools/forge.mjs"))
+        .args(["--game", slug])
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("启动插件编译器失败")
+}

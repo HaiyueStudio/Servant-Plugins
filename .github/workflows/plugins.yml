@@ -1,0 +1,43 @@
+name: Plugins CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: plugins-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate SDK, manifests, game contracts and generated sources
+        run: |
+          node --test tools/*.test.mjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          Push-Location packages/plugin-sdk
+          node --test sdk.test.mjs
+          Pop-Location
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node tools/forge.mjs --verify
+      - name: Test and package each standalone native driver
+        run: |
+          foreach ($path in Get-ChildItem games/*/package.json) {
+            $pkg=Get-Content $path.FullName -Raw | ConvertFrom-Json
+            if ($pkg.servant.runtime -ne 'driver') {continue}
+            Push-Location $path.Directory
+            try {
+              cargo test --release --locked
+              if ($LASTEXITCODE) {exit $LASTEXITCODE}
+              & ../../tools/pack.ps1
+            } finally {Pop-Location}
+          }

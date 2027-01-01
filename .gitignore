@@ -19,3 +19,4 @@ evidence/
 .env.*
 !.env.example
 /authoring/avatars/
+__pycache__/

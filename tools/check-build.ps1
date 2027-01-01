@@ -6,7 +6,7 @@ $output=Join-Path ([IO.Path]::GetTempPath()) ('servant-rebuild-'+[guid]::NewGuid
 $old=$env:SERVANT_PREBUILT
 try {
     $env:SERVANT_PREBUILT=$null
-    foreach ($slug in 'pong','rubiks-cube','orbital-relay','tide-rescue') {
+    foreach ($slug in 'pong','rubiks-cube','orbital-relay','tide-rescue','valley-of-light') {
         $p=$catalog.plugins|Where-Object id -eq "game.$slug"
         Push-Location "$root/games/$slug"
         try {& "$PSScriptRoot/pack.ps1" -OutputDir $output} finally {Pop-Location}

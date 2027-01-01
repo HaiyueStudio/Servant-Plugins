@@ -1,5 +1,6 @@
 #![windows_subsystem = "console"]
 #[allow(dead_code)]
+#[path = "../../../games/orbital-relay/src/coach.rs"]
 mod coach;
 #[allow(dead_code)]
 mod protocol;

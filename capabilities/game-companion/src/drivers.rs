@@ -19,6 +19,13 @@ pub struct Driver {
 fn db() -> Result<Connection> {
     let db = Connection::open(crate::pipe::home()?.join("adapters/skills.sqlite3"))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS skills(actor TEXT,driver TEXT,version TEXT,params TEXT NOT NULL,PRIMARY KEY(actor,driver,version))")?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS driver_trials(
+        id INTEGER PRIMARY KEY,actor TEXT,driver TEXT,version TEXT,
+        baseline TEXT,candidate TEXT,before INTEGER,after INTEGER,
+        control INTEGER,held INTEGER,status TEXT,created DEFAULT CURRENT_TIMESTAMP);
+        CREATE INDEX IF NOT EXISTS trial_scope ON driver_trials(actor,driver,version,id)",
+    )?;
     Ok(db)
 }
 fn valid_policy(p: &Value) -> bool {
@@ -91,50 +98,120 @@ impl Driver {
         Ok(s)
     }
 }
-pub fn train(g: &Entry, actor: &str) -> Result<String> {
-    let mut d = Driver::connect(&g.id, actor, Arc::default(), true)?;
-    let proposed = d
+fn scores(d: &mut Driver, p: &Value, seeds: &[String]) -> Result<Vec<i64>> {
+    let result = d
         .rpc
-        .call(json!({"op":"train","api":1,"budget":2048,"current":d.policy}))?;
-    ensure!(valid_policy(&proposed), "策略参数越界");
+        .call(json!({"op":"benchmark","api":1,"seeds":seeds,"parameters":p}))?;
+    let scores = result.as_array().context("需要逐局分数")?;
+    ensure!(scores.len() == seeds.len());
+    scores
+        .iter()
+        .map(|n| {
+            n.as_i64()
+                .filter(|x| (-100000..=100000).contains(x))
+                .context("成绩越界")
+        })
+        .collect()
+}
+fn compare(d: &mut Driver, proposal: &Value) -> Result<(i64, i64, usize)> {
     let seeds: Vec<_> = (0..24)
         .map(|_| crate::bridge::token())
         .collect::<Result<_>>()?;
-    let score = |d: &mut Driver, p: &Value| -> Result<i64> {
-        let result = d
-            .rpc
-            .call(json!({"op":"benchmark","api":1,"seeds":seeds,"parameters":p}))?;
-        let scores = result.as_array().context("需要逐局分数")?;
-        ensure!(scores.len() == seeds.len());
-        scores
-            .iter()
-            .map(|n| {
-                n.as_i64()
-                    .filter(|x| (-100000..=100000).contains(x))
-                    .context("成绩越界")
-            })
-            .sum()
-    };
     let base = d.policy.clone();
-    let before = score(&mut d, &base)?;
-    let after = score(&mut d, &proposed)?;
-    ensure!(after == score(&mut d, &proposed)?, "策略无法复现");
-    let outcome = if after > before {
-        db()?.execute(
-            "INSERT OR REPLACE INTO skills VALUES(?,?,?,?)",
-            params![
-                actor,
-                d._package.id,
-                d._package.version,
-                proposed.to_string()
-            ],
-        )?;
-        "已采用"
-    } else {
-        "保留原策略"
-    };
-    Ok(format!(
-        "{} · 24 局对照 {before} → {after} · {outcome}",
-        g.name
+    let a = scores(d, &base, &seeds)?;
+    let b = scores(d, proposal, &seeds)?;
+    ensure!(
+        a == scores(d, &base, &seeds)? && b == scores(d, proposal, &seeds)?,
+        "逐局成绩无法复现"
+    );
+    Ok((
+        a.iter().sum(),
+        b.iter().sum(),
+        a.iter().zip(&b).filter(|(x, y)| x > y).count(),
     ))
+}
+pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
+    let mut d = Driver::connect(&g.id, actor, Arc::default(), true)?;
+    let mut conn = db()?;
+    let id = d._package.id.clone();
+    let version = d._package.version.clone();
+    let mut report = vec![g.name.clone()];
+    for _ in 0..if action == "自迭代游戏" { 8 } else { 1 } {
+        let rollback = action == "回退训练";
+        let previous = if rollback {
+            Some(conn.query_row("SELECT id,baseline FROM driver_trials WHERE actor=? AND driver=? AND version=? AND status='accepted' ORDER BY id DESC LIMIT 1",
+                params![actor,id,version], |r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("没有可回退的训练")?)
+        } else {
+            None
+        };
+        let proposed = if let Some((_, ref old)) = previous {
+            serde_json::from_str(old)?
+        } else {
+            d.rpc
+                .call(json!({"op":"train","api":1,"budget":2048,"current":d.policy}))?
+        };
+        ensure!(
+            valid_policy(&proposed) || (rollback && proposed.is_null()),
+            "策略参数越界"
+        );
+        let (before, after, loss) = compare(&mut d, &proposed)?;
+        let (control, held, regressed) = compare(&mut d, &proposed)?;
+        let accept = rollback
+            || (after > before
+                && held > control
+                && loss <= 6
+                && regressed <= 6
+                && proposed != d.policy);
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT params FROM skills WHERE actor=? AND driver=? AND version=?",
+                params![actor, id, version],
+                |r| r.get(0),
+            )
+            .optional()?;
+        ensure!(
+            current.as_deref().unwrap_or("null") == d.policy.to_string(),
+            "训练期间策略已改变"
+        );
+        if let Some((row, _)) = previous {
+            ensure!(
+                tx.execute(
+                    "UPDATE driver_trials SET status='reverted' WHERE id=? AND status='accepted'",
+                    [row]
+                )? == 1
+            );
+        }
+        let status = if rollback {
+            "rollback"
+        } else if accept {
+            "accepted"
+        } else {
+            "rejected"
+        };
+        tx.execute("INSERT INTO driver_trials(actor,driver,version,baseline,candidate,before,after,control,held,status) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            params![actor,id,version,d.policy.to_string(),proposed.to_string(),before,after,control,held,status])?;
+        if accept {
+            tx.execute(
+                "INSERT OR REPLACE INTO skills VALUES(?,?,?,?)",
+                params![actor, id, version, proposed.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        let outcome = if rollback {
+            "已回退"
+        } else if accept {
+            "已采用"
+        } else {
+            "保留原策略"
+        };
+        report.push(format!(
+            "24 局对照 {before} → {after}，留出 {control} → {held} · {outcome}"
+        ));
+        if !accept {
+            break;
+        }
+        d.policy = proposed;
+    }
+    Ok(report.join(" · "))
 }

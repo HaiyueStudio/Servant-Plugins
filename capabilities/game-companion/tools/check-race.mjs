@@ -1,6 +1,6 @@
 import {entries,collect,ts} from './analyze-games.mjs';
 import './race-compiler.js';
-import './race-lab.js';
+import '../../../games/neon-circuit/src/race-lab.js';
 import * as rules from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
 import assert from 'node:assert/strict';
 import {runInNewContext} from 'node:vm';

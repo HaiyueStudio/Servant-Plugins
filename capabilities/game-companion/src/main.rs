@@ -7,11 +7,13 @@ mod adapters;
 mod bridge;
 mod budget;
 mod capability;
+#[path = "../../../games/orbital-relay/src/coach.rs"]
 mod coach;
 mod conversation;
 mod daily;
 mod depot;
 mod drivers;
+#[path = "../../../games/orbital-relay/src/evolution.rs"]
 mod evolution;
 mod game_catalog;
 mod game_session;
@@ -93,6 +95,7 @@ struct App {
     next_save: Instant,
     next_update: Instant,
     updater: Option<std::process::Child>,
+    forge: Option<(String, std::process::Child)>,
 }
 impl App {
     fn new(scope: &str) -> Result<Self> {
@@ -125,6 +128,7 @@ impl App {
             next_save: Instant::now(),
             next_update: Instant::now() + Duration::from_secs(20),
             updater: None,
+            forge: None,
         })
     }
     fn sync_adapters(&mut self) -> Result<()> {
@@ -213,7 +217,15 @@ impl App {
         let t = &mut self.tools;
         let db = &self.db;
         let busy = t.managing_session() || t.providers.borrow().busy();
-        if let Some(name) = s.strip_prefix("训练游戏 ") {
+        if let Some(slug) = s.strip_prefix("自主开发独立插件 ") {
+            ensure!(!busy, "请先结束对局");
+            ensure!(self.forge.is_none(), "正在编译独立插件");
+            self.forge = Some((slug.into(), adapter_commands::forge(slug)?));
+            return Ok(None);
+        }
+        if let Some((action, name)) = s.split_once(' ')
+            && matches!(action, "训练游戏" | "自迭代游戏" | "回退训练")
+        {
             ensure!(!busy, "请先结束对局");
             let g = t
                 .state
@@ -221,7 +233,7 @@ impl App {
                 .lookup(name)
                 .context("请先安装独立游戏驱动")?;
             ensure!(t.state.drivers.contains(&g.id), "此游戏使用原版实验室");
-            return Ok(Some(drivers::train(g, &db.scope)?));
+            return Ok(Some(drivers::train(g, &db.scope, action)?));
         }
         if let Some(reply) = adapter_commands::handle(s, busy)? {
             if !busy {
@@ -289,6 +301,17 @@ impl App {
             let _ = self.db.refresh_battle();
             t.save_play(&self.db)?;
         }
+        if let Some((slug, worker)) = &mut self.forge
+            && let Some(status) = worker.try_wait()?
+        {
+            let result = if status.success() {
+                "已生成并通过编译、测试与打包"
+            } else {
+                "未完成，请检查开发工具及报告"
+            };
+            notice = Some(format!("{slug} {result} · dist/forge-{slug}.json"));
+            self.forge = None;
+        }
         if let Some(worker) = &mut self.updater
             && let Some(done) = worker.try_wait()?
         {
@@ -343,7 +366,7 @@ impl App {
             .map(|s| ("战术提醒", s))
             .or_else(|| d.lesson.map(|s| ("解题思路", s)));
         Ok(
-            json!({"active":t.has_game(),"animation":d.playing.then_some("controller"),"writing":d.training,
+            json!({"active":t.has_game(),"animation":d.playing.then_some("controller"),"writing":d.training||self.forge.is_some(),
      "target":d.target.map(|(h,m)|(h as usize,m)),"reaction":reaction,"note":note,"notice":notice}),
         )
     }

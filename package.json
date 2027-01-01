@@ -27,7 +27,11 @@
     "check:integrity": "pwsh -NoProfile -File tools/check-integrity.ps1",
     "check:build": "pwsh -NoProfile -File tools/check-build.ps1",
     "check:online": "pwsh -NoProfile -File tools/check-online.ps1",
-    "check:signatures": "pwsh -NoProfile -File tools/check-signatures.ps1"
+    "check:signatures": "pwsh -NoProfile -File tools/check-signatures.ps1",
+    "wizard": "node tools/forge.mjs",
+    "check:forge": "node tools/forge.mjs --verify",
+    "check:p05": "pwsh -NoProfile -File tools/check-p05.ps1",
+    "release:plugins": "python tools/release.py"
   },
   "devDependencies": {
     "lerna": "10.1.3"

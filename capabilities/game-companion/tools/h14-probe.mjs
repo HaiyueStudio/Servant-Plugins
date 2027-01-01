@@ -7,7 +7,7 @@ import {inject} from './control-hooks.mjs';
 import {explore} from './explore-world.mjs';
 import {probeRules} from './probe-transitions.mjs';
 import * as reviewed from '../../../../Games/games/pinball/rules/springRules.ts';
-import './cube-lab.js';
+import '../../../games/rubiks-cube/src/cube-lab.js';
 import * as lattice from '../../../../Games/games/rubiks-cube/rules/model.ts';
 import * as arena from '../../../../Games/games/ak47-range/rules/rules.ts';
 const read=f=>JSON.parse(readFileSync(new URL('../'+f,import.meta.url)));

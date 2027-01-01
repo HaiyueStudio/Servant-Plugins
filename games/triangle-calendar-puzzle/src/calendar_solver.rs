@@ -26,7 +26,9 @@ pub struct Solver {
 }
 impl Solver {
     pub fn new() -> Result<Self> {
-        let data: Table = serde_json::from_str(include_str!("../assets/calendar/rows.json"))?;
+        let data: Table = serde_json::from_str(include_str!(
+            "../../../capabilities/game-companion/assets/calendar/rows.json"
+        ))?;
         ensure!(data.keys.len() == 50);
         let mut columns = vec![Vec::new(); 61];
         for (j, r) in data.rows.iter().enumerate() {

@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import * as r from '../../../../Games/games/ak47-range/rules/rules.ts';
-import './arena-lab.js';
+import '../../../games/ak47-range/src/arena-lab.js';
 import assert from 'node:assert/strict';
 const a=JSON.parse(readFileSync(new URL('../assets/arena/expected.json',import.meta.url)));
 let api;

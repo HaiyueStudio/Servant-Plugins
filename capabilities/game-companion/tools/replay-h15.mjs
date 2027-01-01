@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';
 import * as rules from '../../../../Games/games/ak47-range/rules/rules.ts';
-import './arena-lab.js';
+import '../../../games/ak47-range/src/arena-lab.js';
 const load=path=>JSON.parse(readFileSync(new URL('../'+path,import.meta.url)));
 const paper=load('evidence/h15-paper.json'),arena=load('evidence/h15-arena.json');
 const prior=paper.upgrade.score.program.weights[1];

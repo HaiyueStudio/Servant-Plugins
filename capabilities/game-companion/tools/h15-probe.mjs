@@ -7,7 +7,7 @@ import {teamRules,teamView} from './team-hooks.mjs';
 import {ts,collect,entries} from './analyze-games.mjs';
 import {inspect} from './discover-control.mjs';
 import './world-graph.js';
-import './arena-lab.js';
+import '../../../games/ak47-range/src/arena-lab.js';
 import './horizon.js';
 import './squad.js';
 const input=collect(entries.find(x=>x.id==='ak47-range')),graph=inspect(input).graph;

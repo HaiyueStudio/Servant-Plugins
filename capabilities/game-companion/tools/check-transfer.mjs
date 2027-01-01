@@ -2,9 +2,9 @@
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {strict as assert} from 'node:assert';
-import './race-lab.js';
+import '../../../games/neon-circuit/src/race-lab.js';
 import './course-lab.js';
-import './blade-lab.js';
+import '../../../games/fruit-ninja/src/blade-lab.js';
 import * as road from '../../../../Games/games/neon-circuit/rules/RaceRules.ts';
 import * as blade from '../../../../Games/games/fruit-ninja/rules/model.ts';
 function fixture(name,install){

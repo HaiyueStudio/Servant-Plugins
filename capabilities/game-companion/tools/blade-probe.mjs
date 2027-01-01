@@ -1,7 +1,7 @@
 import {runInNewContext} from 'node:vm';
 import {entries,collect,ts} from './analyze-games.mjs';
 import './blade-compiler.js';
-import './blade-lab.js';
+import '../../../games/fruit-ninja/src/blade-lab.js';
 import * as rules from '../../../../Games/games/fruit-ninja/rules/model.ts';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
