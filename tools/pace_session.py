@@ -17,6 +17,8 @@ TITLE = '学习报告 潮汐救援'
 
 def exercise(root, profile, dist, current, native, upgrade):
     broker = current
+    games = json.loads((dist/'catalog.json').read_bytes())['plugins']
+    version, = [g['version'] for g in games if g['id']=='game.tide-rescue']
     if upgrade:
         original=dist/'play-0.49.0.zip'
         assert hashlib.sha256(original.read_bytes()).hexdigest()==OLD_HASH
@@ -43,7 +45,7 @@ def exercise(root, profile, dist, current, native, upgrade):
     def observations(scope):
         with closing(sqlite3.connect((profile/'play/profiles.sqlite3').as_uri()+'?mode=ro',uri=True)) as db:
             return db.execute("""SELECT round_no, won, samples, measured, applied FROM pace_recent
-                WHERE scope=? AND driver='tide-rescue' AND version='1.1.0' ORDER BY round_no""",(scope,)).fetchall()
+                WHERE scope=? AND driver='tide-rescue' AND version=? ORDER BY round_no""",(scope,version)).fetchall()
 
     def play(rate, expected, revoke=False):
         before=observations(scope)

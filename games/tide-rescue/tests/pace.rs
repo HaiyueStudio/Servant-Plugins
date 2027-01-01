@@ -15,7 +15,7 @@ fn score(seed: u32, policy: Policy, lanes: &[usize; 12], prior: u32) -> i32 {
     for turn in 0..ROUNDS {
         let pilot = lanes[usize::from(turn)] - 1;
         let sea = Sea::at(seed, turn);
-        let change = rhythm.observe(pilot, Some(prior));
+        let change = rhythm.observe(pilot, Some(prior), sea);
         let next = change
             .filter(|_| turn + 1 < ROUNDS)
             .map(|r| (Sea::at(seed, turn + 1), r));

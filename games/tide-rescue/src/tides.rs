@@ -47,15 +47,32 @@ impl Sea {
         self.value(human) + if dest == human { 0 } else { self.value(dest) } - self.cost(from, dest)
     }
 }
-// Retain only the last lane and the two counters in the live game. On
+// Retain only the last lane and aggregate counters in the live game. On
 // completion the bridge receives a percentage, sample count and outcome.
 #[derive(Default, Clone, Copy)]
 pub struct Rhythm {
     last: Option<usize>,
     changes: u32,
+    predicted: u32,
     samples: u32,
     pub planned: u32,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outlook {
+    rate: u32,
+    radius: u32,
+    greedy: u32,
+}
+
+impl Outlook {
+    pub fn bounds(self) -> (u32, u32) {
+        (
+            self.rate.saturating_sub(self.radius),
+            (self.rate + self.radius).min(100),
+        )
+    }
+}
+
 impl Rhythm {
     pub fn measured(&self) -> Option<u32> {
         (self.samples == u32::from(ROUNDS - 1))
@@ -64,17 +81,56 @@ impl Rhythm {
 
     // A successful prior is worth four transitions. The current round can
     // outweigh it. Neither paused frames nor the boat's moves are observations.
-    pub fn observe(&mut self, lane: usize, prior: Option<u32>) -> Option<u32> {
+    pub fn observe(&mut self, lane: usize, prior: Option<u32>, sea: Sea) -> Option<Outlook> {
         if let Some(previous) = self.last {
             self.samples += 1;
-            self.changes += u32::from(previous != lane);
+            if previous != lane {
+                self.changes += 1;
+                if prior.is_some() && sea.alternate(previous) == lane {
+                    self.predicted += 1;
+                }
+            }
         }
         self.last = Some(lane);
-        prior.map(|p| (4 * p + 100 * self.changes) / (4 + self.samples))
+        prior.map(|p| self.outlook(p))
+    }
+
+    pub fn outlook(&self, p: u32) -> Outlook {
+        // One of the four switches coincides with the greedy guess even
+        // for a uniform pilot. Smooth with 2 matches / 3 pseudo-switches.
+        let trials = self.changes + 3;
+        let greedy = 100 * (4 * (self.predicted + 2)).saturating_sub(trials) / (3 * trials);
+        let denominator = 4 + self.samples;
+        Outlook {
+            rate: (4 * p + 100 * self.changes) / denominator,
+            // Cover either direction of a 20-point opening adjustment,
+            // reduced as actual transitions replace the prior.
+            radius: 80_u32.div_ceil(denominator),
+            greedy,
+        }
     }
 }
 
 impl Sea {
+    fn alternate(&self, human: usize) -> usize {
+        (0..5)
+            .filter(|&i| i != human)
+            .max_by_key(|&i| self.value(i))
+            .unwrap()
+    }
+
+    // Predicted next-turn reward if the pilot stays or switches. Both
+    // estimates are in 1/400 point units. A switch can go to any other lane.
+    fn estimate(&self, boat: usize, human: usize, p: Policy, greedy: u32) -> [i32; 2] {
+        let scores: [i32; 5] = std::array::from_fn(|i| self.rescue(boat, i, p).1);
+        let uniform = scores.iter().sum::<i32>() - scores[human];
+        let preferred = 4 * scores[self.alternate(human)];
+        [
+            400 * scores[human],
+            100 * uniform + greedy as i32 * (preferred - uniform),
+        ]
+    }
+
     fn rank(&self, from: usize, human: usize, to: usize, p: Policy) -> i32 {
         self.buoys[to]
             - p[0] * i32::from(self.reef == to)
@@ -89,32 +145,34 @@ impl Sea {
         from: usize,
         human: usize,
         p: Policy,
-        forecast: Option<(Sea, u32)>,
+        forecast: Option<(Sea, Outlook)>,
     ) -> (usize, i32, bool) {
         let (base, points) = self.rescue(from, human, p);
         let Some((next, change)) = forecast else {
             return (base, points, false);
         };
         let best = self.rank(from, human, base, p);
-        let alternate = (0..5)
-            .filter(|&i| i != human)
-            .max_by_key(|&i| next.value(i))
-            .unwrap();
-        // Keep both alternatives in the ranking, even on a short perfect
-        // streak. One unexpected maneuver must still break a predicted tie.
-        let rate = change.clamp(1, 99) as i32;
+        let (low, high) = change.bounds();
+        let [stay, switch] = next.estimate(base, human, p, change.greedy);
         let chosen = (0..5)
             .filter(|&i| {
-                from.abs_diff(i) <= 2
+                i != base
+                    && from.abs_diff(i) <= 2
                     && self.rank(from, human, i, p) == best
                     && self.resolve(from, human, i) >= points
             })
-            .max_by_key(|&i| {
-                let stay = next.rescue(i, human, p).1;
-                let switch = next.rescue(i, alternate, p).1;
-                ((100 - rate) * stay + rate * switch, i == base)
+            .filter_map(|i| {
+                let [a, b] = next.estimate(i, human, p, change.greedy);
+                // Difference is affine in the switching rate: its worst
+                // value anywhere in this band is at one of the endpoints.
+                let gain = |r: i32| (100 - r) * (a - stay) + r * (b - switch);
+                let a = gain(low as i32);
+                let b = gain(high as i32);
+                let worst = a.min(b);
+                (worst >= 0 && a + b > 0).then_some((worst, a + b, i))
             })
-            .unwrap();
+            .max()
+            .map_or(base, |(_, _, i)| i);
         (chosen, self.resolve(from, human, chosen), chosen != base)
     }
 }
@@ -180,18 +238,90 @@ mod planning_tests {
     #[test]
     fn switch_rate_has_eleven_transitions_and_prior_decays() {
         let mut tracker = Rhythm::default();
-        assert_eq!(tracker.observe(3, Some(100)), Some(100));
+        let sea = Sea::at(1, 0);
+        assert_eq!(tracker.observe(3, Some(100), sea).unwrap().rate, 100);
         for _ in 0..10 {
-            tracker.observe(3, Some(100));
+            tracker.observe(3, Some(100), sea);
         }
         assert_eq!(tracker.measured(), None);
-        assert_eq!(tracker.observe(2, Some(100)), Some(33));
+        assert_eq!(tracker.observe(2, Some(100), sea).unwrap().rate, 33);
         assert_eq!(tracker.measured(), Some(9));
         let mut tracker = Rhythm::default();
         for step in 0..12 {
-            assert_eq!(tracker.observe(step % 2, None), None);
+            assert_eq!(tracker.observe(step % 2, None, sea), None);
         }
         assert_eq!(tracker.measured(), Some(100));
+    }
+
+    #[test]
+    fn switch_target_is_learned_only_from_actual_switches() {
+        let mut high = Rhythm::default();
+        let mut low = Rhythm::default();
+        let sea = Sea {
+            buoys: [1, 2, 3, 4, 5],
+            reef: 0,
+            east: true,
+        };
+        let prior = Some(90);
+        assert_eq!(high.observe(1, prior, sea).unwrap().bounds(), (70, 100));
+        low.observe(1, prior, sea);
+        let first = high.outlook(90);
+        for k in 0..5 {
+            let a = high.observe(4 - k % 2, prior, sea).unwrap();
+            let b = low.observe(2 - k % 2, prior, sea).unwrap();
+            assert_eq!(a.rate, b.rate);
+            assert!(a.greedy > first.greedy && b.greedy < first.greedy);
+            assert!(a.radius < first.radius);
+        }
+        let before = high.outlook(90);
+        let after = high.observe(4, prior, sea).unwrap();
+        assert_eq!(before.greedy, after.greedy);
+        assert!(before.rate > after.rate);
+        assert_eq!(low.outlook(90).greedy, 0);
+    }
+
+    #[test]
+    fn every_adjustment_preserves_estimated_value_across_the_whole_band() {
+        let p = train(2048).unwrap();
+        let mut changed = 0;
+        for seed in 0..256 {
+            let sea = Sea::at(seed, 0);
+            let next = Sea::at(seed, 1);
+            for pilot in 0..5 {
+                let base = sea.rescue(2, pilot, p).0;
+                for (rate, greedy) in [(0, 0), (10, 100), (50, 50), (90, 0), (100, 100)] {
+                    let model = Outlook {
+                        rate,
+                        greedy,
+                        radius: 20,
+                    };
+                    let (to, _, adjusted) = sea.plan(2, pilot, p, Some((next, model)));
+                    if !adjusted {
+                        continue;
+                    }
+                    let (low, high) = model.bounds();
+                    let mut improved = false;
+                    for r in low..=high {
+                        let mut gain = 0;
+                        for lane in 0..5 {
+                            let probability = if lane == pilot {
+                                (100 - r) * 400
+                            } else {
+                                r * (100 - greedy
+                                    + 4 * greedy * u32::from(lane == next.alternate(pilot)))
+                            };
+                            gain += probability as i32
+                                * (next.rescue(to, lane, p).1 - next.rescue(base, lane, p).1);
+                        }
+                        assert!(gain >= 0);
+                        improved |= gain > 0;
+                    }
+                    assert!(improved);
+                    changed += 1;
+                }
+            }
+        }
+        assert!(changed > 0);
     }
 
     #[test]
@@ -209,8 +339,19 @@ mod planning_tests {
                             (baseline.0, baseline.1, false)
                         );
                         for rate in [0, 20, 50, 80, 100] {
-                            let (lane, reward, changed) =
-                                board.plan(pos, pilot, p, Some((next, rate)));
+                            let (lane, reward, changed) = board.plan(
+                                pos,
+                                pilot,
+                                p,
+                                Some((
+                                    next,
+                                    Outlook {
+                                        rate,
+                                        radius: 20,
+                                        greedy: 50,
+                                    },
+                                )),
+                            );
                             assert!(lane.abs_diff(pos) <= 2);
                             assert_eq!(
                                 board.rank(pos, pilot, lane, p),
@@ -249,7 +390,7 @@ mod planning_tests {
                     .filter(|&j| s.value(j) >= 1)
                     .unwrap_or_else(strongest)
             };
-            let rate = track.observe(human, prior);
+            let rate = track.observe(human, prior, s);
             let forecast = rate
                 .filter(|_| step + 1 < ROUNDS)
                 .map(|n| (Sea::at(seed, step + 1), n));

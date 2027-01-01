@@ -124,7 +124,7 @@ impl Game {
         } else {
             let rate = self
                 .rhythm
-                .observe(human, self.pace.filter(|_| self.eligible));
+                .observe(human, self.pace.filter(|_| self.eligible), self.sea());
             self.sea()
                 .plan(self.pos, human, self.policy, self.forecast().zip(rate))
         };
@@ -139,7 +139,7 @@ impl Game {
             points
         );
         if planned {
-            self.text += " · 为下轮预留位置";
+            self.text += " · 同分择优，预留位置";
         }
         if self.step == ROUNDS {
             self.text = format!(
@@ -178,7 +178,8 @@ impl Game {
                 let (lane, (boat, points, _)) = (0..5)
                     .map(|lane| {
                         let mut probe = self.rhythm;
-                        let rate = probe.observe(lane, self.pace.filter(|_| self.eligible));
+                        let rate =
+                            probe.observe(lane, self.pace.filter(|_| self.eligible), self.sea());
                         let decision =
                             self.sea()
                                 .plan(self.pos, lane, self.policy, self.forecast().zip(rate));
@@ -354,6 +355,9 @@ impl Game {
                 "手动接管".to_owned()
             } else if !self.eligible {
                 "本局不采样".to_owned()
+            } else if let Some(prior) = self.pace.filter(|_| self.step > 0) {
+                let (low, high) = self.rhythm.outlook(prior).bounds();
+                format!("换道估计 {low}–{high}%")
             } else {
                 self.style().trim_start_matches(" · ").to_owned()
             };

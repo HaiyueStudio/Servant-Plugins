@@ -34,15 +34,21 @@ def controls(session):
 
 def lifecycle(ps, root, dist, broker, cmd):
     """Install a digest-pinned old driver, exercise its policy across a rollback."""
-    pin = '33986bdc36f494ff90fb2416abbf0bde0dd280922f45b139d0cf1a98968d1ac7'
-    src = dist/'game.tide-rescue-1.0.0.zip'
-    assert hashlib.sha256(src.read_bytes()).hexdigest() == pin
     current = dist/'catalog.json'
-    desc, = [item for item in json.loads(current.read_bytes())['plugins'] if item['id'] == 'game.tide-rescue']
-    desc.update(file=src.name, bytes=src.stat().st_size, version='1.0.0', sha256=pin)
-    shutil.copyfile(src, root/src.name)
-    old = root/'legacy.json'
-    old.write_text(json.dumps(dict(format=1, plugins=[desc])), encoding='utf-8')
+    catalog = json.loads(current.read_bytes())['plugins']
+    desc, = [item for item in catalog if item['id'] == 'game.tide-rescue']
+
+    def archived(version, pin):
+        src = dist/f'game.tide-rescue-{version}.zip'
+        assert hashlib.sha256(src.read_bytes()).hexdigest() == pin
+        data = dict(desc, file=src.name, bytes=src.stat().st_size, version=version, sha256=pin)
+        shutil.copyfile(src, root/src.name)
+        old = root/f'legacy-{version}.json'
+        old.write_text(json.dumps(dict(format=1, plugins=[data])), encoding='utf-8')
+        return old
+
+    old = archived('1.0.0', '33986bdc36f494ff90fb2416abbf0bde0dd280922f45b139d0cf1a98968d1ac7')
+    previous = archived('1.1.0', 'db7d30cd45ff4220857b2538bae43dac3f66f2daf0a9cc415abb7c43738c609b')
     owner = 'whale/upgrade'
     def connect(catalog):
         ps('play', 'adapters', 'Connect', '-Catalog', catalog, '-Sha256', hashlib.sha256(catalog.read_bytes()).hexdigest())
@@ -84,7 +90,50 @@ def lifecycle(ps, root, dist, broker, cmd):
     assert cmd(owner, '学习报告 潮汐救援') == initial
     ps('play','adapters','Upgrade','tide-rescue')
     assert cmd(owner, '学习报告 潮汐救援') == updated
-    print('PASS Tide Rescue 1.0 -> 1.1 -> 1.0 -> 1.1, restored both policies and reports', flush=True)
+    print('PASS Tide Rescue 1.0.0 round trip with', desc['version'], 'restored both policies and reports', flush=True)
+    ps('play','adapters','Uninstall','tide-rescue')
+
+    # Exercise a gain AND a loss on the same public sea as tests/forecast.rs.
+    # These were selected to exercise branches, not to measure effectiveness.
+    routes = [
+        ('whale/forecast', [5,1,3,4,2,3,1,1,5,4,2,5], (86,87)),
+        ('maple/forecast', [2,4,1,3,1,1,5,5,3,3,3,2], (90,89)),
+    ]
+    fast = [1,4,5,3,2,1,5,3,1,5,4,3]
+
+    def compare(arm):
+        reports=[]
+        for scope,route,scores in routes:
+            assert '暂无训练记录' in cmd(scope, '学习报告 潮汐救援')
+            assert '开启' in cmd(scope, '开启陪玩学习')
+            assert '已采用' in cmd(scope, '自迭代游戏 潮汐救援')
+            assert '尚无有效对局' in cmd(scope, '学习报告 潮汐救援')
+            for _ in range(2):
+                pilot(scope,broker,cmd,fast,expected=106)
+            if arm:
+                # Ensure report contents differ beyond the version heading.
+                pilot(scope,broker,cmd,fast,expected=107,prior=100)
+            pilot(scope,broker,cmd,route,expected=scores[arm],prior=100)
+            reports.append(cmd(scope,'学习报告 潮汐救援'))
+        return reports
+
+    def verify(reports):
+        for (scope,_,_),report in zip(routes,reports,strict=True):
+            assert cmd(scope,'学习报告 潮汐救援')==report
+
+    connect(previous)
+    ps('play','adapters','Install','tide-rescue')
+    initial=compare(0)
+    connect(current)
+    ps('play','adapters','Upgrade','tide-rescue')
+    updated=compare(1)
+    for a,b in zip(initial,updated,strict=True):
+        assert a.splitlines()[1:]!=b.splitlines()[1:]
+    ps('play','adapters','Rollback','tide-rescue')
+    verify(initial)
+    ps('play','adapters','Upgrade','tide-rescue')
+    verify(updated)
+    print('PASS Tide Rescue 1.1.0 round trip with',desc['version'],'paired native gains and losses, scoped report recovery',flush=True)
 
 
 def pilot(scope, broker, cmd, lanes, expected=None, prior=None, takeover=False, revoke=False, trained=False):
