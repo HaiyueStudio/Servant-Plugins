@@ -17,15 +17,19 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HELP: &str = "文档 标题 | 正文（可换行）\n表格 标题 | 品名,数量; 茶,2\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、监听项目 名称、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、停止监听。";
+const HELP: &str = "文档 标题 | 正文（可换行）\n周报 标题 | 进展 | 计划 | 风险\n会议纪要 标题 | 决议 | 行动项 | 待确认\n表格 标题 | 品名,数量; 茶,2\n预算 标题 | 项目,数量,单价; 纸,2,12.5\n编辑副本 码（从文档与表格授权）\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、监听项目 名称、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、停止监听。";
 fn action(text: &str) -> Result<(&'static str, &'static str, &str)> {
     let (op, args) = text
-        .trim()
+        .trim_start()
         .split_once(char::is_whitespace)
         .context("需要操作和参数")?;
     let (app, method) = match op {
         "文档" | "写文档" => ("Office", "document"),
         "表格" | "做表格" => ("Office", "sheet"),
+        "周报" => ("Office", "weekly"),
+        "会议纪要" => ("Office", "minutes"),
+        "预算" | "预算表" => ("Office", "budget"),
+        "编辑副本" => ("Office", "revise"),
         "截图" => ("Window", "capture"),
         "录屏" => ("Window", "record"),
         "查看控件" => ("Window", "inspect"),
@@ -38,7 +42,12 @@ fn action(text: &str) -> Result<(&'static str, &'static str, &str)> {
         !args.trim().is_empty() && args.len() <= 48000,
         "参数为空或超过限制"
     );
-    Ok((app, method, args.trim()))
+    let args = if matches!(method, "sheet" | "budget") {
+        args.trim_matches([' ', '\r', '\n'])
+    } else {
+        args.trim()
+    };
+    Ok((app, method, args))
 }
 fn invoke(app: &str, input: &Value) -> Result<String> {
     let digest = match app {
@@ -99,7 +108,8 @@ struct Session {
 fn handle(p: &Value, state: &mut Session) -> Result<Value> {
     let scope = p["scope"].as_str().context("scope")?;
     ensure!(scope.len() <= 512 && !scope.is_empty() && !scope.chars().any(char::is_control));
-    let text = p["text"].as_str().unwrap_or("").trim();
+    let raw = p["text"].as_str().unwrap_or("");
+    let text = raw.trim();
     let op = p["op"].as_str().context("需要操作")?;
     ensure!(matches!(op, "poll" | "menu" | "command"), "未知操作");
     if let Some(v) = state.jobs.handle(scope, op, text)? {
@@ -117,7 +127,7 @@ fn handle(p: &Value, state: &mut Session) -> Result<Value> {
     {
         return state.watch.command(scope, text);
     }
-    let (app, op, args) = action(text)?;
+    let (app, op, args) = action(raw)?;
     if op == "record" {
         return state.jobs.start(scope, args);
     }
@@ -163,6 +173,17 @@ fn explicit_only() {
         ("Office", "sheet", "统计 | a,b")
     );
     assert!(action("截屏").is_err());
+    assert_eq!(
+        action("表格 示例|甲\t乙\n一\t").unwrap().2,
+        "示例|甲\t乙\n一\t"
+    );
+    for (command, operation) in [
+        ("周报 内容", "weekly"),
+        ("会议纪要 内容", "minutes"),
+        ("预算表 内容", "budget"),
+    ] {
+        assert_eq!(action(command).unwrap(), ("Office", operation, "内容"));
+    }
     assert!(
         handle(
             &json!({"op":"other","scope":"test","text":"点击 abc"}),

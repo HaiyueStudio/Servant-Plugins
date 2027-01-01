@@ -25,3 +25,10 @@
 - dist/catalog.json 已更新，37 项，未推送或发布，首轮的隔离预览保持原版。阶段性合并预览时再从仓库根目录运行 tools/preview.ps1，避免每轮都复制游戏包。
 - 下一轮优先做 Office 生成质量。当前 apps/Office.cs 使用系统 .NET Framework 压缩和 XML 写入。建议补全 CSV 引号与多行、编号前导零、金额和日期格式，以及建议书或周报与预算模板。在临时目录中用 python-docx 与 openpyxl 独立读回结果。后续再增加本地选文件、限定授权、另存副本的编辑操作。继续推进项目授权 UI、形象父子生命周期以及陪玩策略学习的效果对照。
 - 复测环境从 D:/HaiyueStudio/Pet 设置 CARGO_HOME 为 .tools/cargo 的绝对路径、RUSTUP_HOME 为 .tools/rustup 的绝对路径、PATH 前置 CARGO_HOME/bin、CARGO_NET_OFFLINE=true。切到 ../Servant-Plugins/capabilities/toolbox 后运行 ./tools/build.ps1 和 ./tools/check.ps1 -Readers。项目桥执行 python -X utf8 tools/projects.py。
+
+## 00:50 办公工具生成、预览与授权编辑
+
+- 工具包 0.3.0 已在本机打包并更新 dist/catalog.json。独立 Office 应用与桌宠共用文档、周报、会议纪要、表格、预算模板。Word 写入原生标题、清单、加粗、表格、页脚页码。Excel 增加 CSV 与 TSV 引号、多行、保留编号、日期金额百分比、筛选和冻结。预算把内置小计及合计公式和缓存值一起写入，用户输入的公式文本保持字面值。独立应用可导入 UTF-8 文件和实时预览。已查看自绘测试窗口，修复 Word 内容在截图中不显示的问题，内部预览样例在 .git/office-mode-0.png 和 .git/office-mode-4.png。
+- “编辑已有文件”支持本地小型 DOCX 唯一正文片段跨文本段替换、追加段落，以及无公式单页 XLSX 现有单元格改值。操作前由用户选文件并指定修改，可直接另存副本，也可发两分钟的一次性 /tools 编辑副本 指令。核对 SHA-256 后写入作用域目录，原件不变。拒绝文件变化、超时、重复和未经授权的路径。新旧窗口授权与文档授权共用本机 DPAPI 管理，不同授权用途分开。具体限制写入 P08.md。副本可能保留旧字符串与元数据。只处理可信文件，不宣称通用 Office 兼容或脱敏。
+- 本轮所有用例均使用临时生成数据和自有窗口。npm run check:office 使用真实安装包和宿主及独立 GUI，python-docx 和 openpyxl 读回五个模板。覆盖 15 项生成负例以及原件变动、撤销、过期、重复授权、宏、外部链接、DTD、异常路径、公式及保护工作表等编辑场景。未打开真实 Microsoft Office。新增工具验收脚本见 capabilities/toolbox/tools/office.py。npm test 的 39 个工作区通过，工具包严格 Clippy 校验与 MCP 收发模拟通过。详见 .git/p08-office-final.log、.git/p08-office-lerna.log、.git/p08-tool-lint.log、.git/qa08o-ci.log。
+- 仍未推送或发布。上轮预览目录保持不变。建议下一阶段优先为项目消息桥增加本地可视化授权、明确收发方向、项目和角色范围、授权时效、撤销、只对指定项目开放的连接配置及安全回归，避免密钥显示在日志与命令行。不要把模拟 MCP 连接表述成 ChatGPT 桌面端官方项目连接。之后安排一轮形象插件及游戏陪玩学习回归并制作可选整合预览。

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Drawing;
 using System.Text;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
@@ -15,6 +16,40 @@ internal static partial class App {
     }
     internal static string ScopeKey(string scope) {
         using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Utf8.GetBytes(scope))).Replace("-","").Substring(0,24);
+    }
+    static string Grants { get{return Path.Combine(Home,"once");} }
+    // Separate grants for each operation family. Existing 0.2 window tickets remain valid.
+    static byte[] Purpose<T>(){return typeof(T).Name=="Ticket"?null:Utf8.GetBytes("Servant."+typeof(T).Name+".1");}
+    static string IssueOnce<T>(T target){
+        Directory.CreateDirectory(Grants);
+        foreach(string file in Directory.EnumerateFiles(Grants,"*.once").Take(300)){
+            try{if(File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddMinutes(-3))File.Delete(file);}catch(IOException){}
+        }
+        byte[] nonce=new byte[16];
+        using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
+        string token=BitConverter.ToString(nonce).Replace("-","");
+        var bytes=ProtectedData.Protect(Utf8.GetBytes(Json.Serialize(target)),Purpose<T>(),DataProtectionScope.CurrentUser);
+        if(bytes.Length>65536)throw new InvalidDataException("授权信息过长。");
+        using(var f=new FileStream(Path.Combine(Grants,token+".once"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            f.Write(bytes,0,bytes.Length);
+        return token;
+    }
+    internal static bool Revoke(string code){
+        if(code==null||code.Length!=32||!code.All(Uri.IsHexDigit))return false;
+        string file=Path.Combine(Grants,code+".once");
+        if(!File.Exists(file))return false;
+        try{File.Delete(file);return true;}catch(IOException){return false;}
+    }
+    static T RedeemOnce<T>(string arg){
+        if(String.IsNullOrEmpty(arg)||arg.Length!=32||!arg.All(Uri.IsHexDigit))
+            throw new InvalidDataException("请从桌面工具复制授权指令。");
+        string path=Path.Combine(Grants,arg+".once");
+        if(!File.Exists(path))throw new InvalidDataException("授权不存在或已用过。");
+        using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None,4096,FileOptions.DeleteOnClose)){
+            if(f.Length>65536)throw new InvalidDataException();
+            byte[] data=new BinaryReader(f).ReadBytes((int)f.Length);
+            return Json.Deserialize<T>(Utf8.GetString(ProtectedData.Unprotect(data,Purpose<T>(),DataProtectionScope.CurrentUser)));
+        }
     }
     static string Save(string scope, string extension, Action<Stream> write) {
         string directory=Path.Combine(Home,"output",ScopeKey(scope));

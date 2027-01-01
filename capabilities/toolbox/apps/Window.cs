@@ -61,7 +61,6 @@ internal static partial class App {
             return new Ticket{Window=h.ToInt64(),Start=p.StartTime.ToUniversalTime().Ticks,Pid=pid,Name=Title(h)};
         }
     }
-    static string Grants { get{return Path.Combine(Home,"once");} }
     internal static string Issue(IntPtr h,string op,string args){
         return Issue(Target(h),op,args);
     }
@@ -71,35 +70,12 @@ internal static partial class App {
         target.Until=DateTime.UtcNow.AddMinutes(2).Ticks;
         target.Check();
         target.Op=op;target.Args=args.Trim();
-        Directory.CreateDirectory(Grants);
-        foreach(string file in Directory.EnumerateFiles(Grants,"*.once").Take(300)){
-            try{if(File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddMinutes(-3))File.Delete(file);}catch(IOException){}
-        }
-        byte[] nonce=new byte[16];
-        using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
-        string token=BitConverter.ToString(nonce).Replace("-","");
-        var bytes=ProtectedData.Protect(Utf8.GetBytes(Json.Serialize(target)),null,DataProtectionScope.CurrentUser);
-        using(var f=new FileStream(Path.Combine(Grants,token+".once"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            f.Write(bytes,0,bytes.Length);
-        return token;
-    }
-    internal static bool Revoke(string code){
-        if(code==null||code.Length!=32||!code.All(Uri.IsHexDigit))return false;
-        string file=Path.Combine(Grants,code+".once");
-        if(!File.Exists(file))return false;
-        try{File.Delete(file);return true;}catch(IOException){return false;}
+        return IssueOnce(target);
     }
     static string Perform(string op,string arg,string scope){
         DpiAware();
         if(!actions.Contains(op)||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
-        string path=Path.Combine(Grants,arg+".once");
-        if(!File.Exists(path))throw new InvalidDataException("授权不存在或已用过。");
-        Ticket t;
-        using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None,4096,FileOptions.DeleteOnClose)){
-            if(f.Length>65536)throw new InvalidDataException();
-            byte[] data=new BinaryReader(f).ReadBytes((int)f.Length);
-            t=Json.Deserialize<Ticket>(Utf8.GetString(ProtectedData.Unprotect(data,null,DataProtectionScope.CurrentUser)));
-        }
+        Ticket t=RedeemOnce<Ticket>(arg);
         if(t.Op!=op)throw new InvalidOperationException("授权动作不符。");
         if(t.Op=="record"){
             using(var stop=EventWaitHandle.OpenExisting(EventName(arg)))

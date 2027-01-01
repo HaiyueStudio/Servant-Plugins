@@ -120,32 +120,30 @@ impl Grant {
     }
 }
 fn local(db: &Connection, scope: &str, name: &str) -> Result<Grant> {
-    Ok(db
-        .query_row(
-            "SELECT id,mode FROM grants WHERE scope=? AND project=? AND expires>unixepoch()",
-            params![scope, name],
-            |r| {
-                Ok(Grant {
-                    id: r.get(0)?,
-                    mode: r.get(1)?,
-                })
-            },
-        )
-        .context("当前角色或项目未授权")?)
+    db.query_row(
+        "SELECT id,mode FROM grants WHERE scope=? AND project=? AND expires>unixepoch()",
+        params![scope, name],
+        |r| {
+            Ok(Grant {
+                id: r.get(0)?,
+                mode: r.get(1)?,
+            })
+        },
+    )
+    .context("当前角色或项目未授权")
 }
 fn remote(db: &Connection, digest: &str) -> Result<Grant> {
-    Ok(db
-        .query_row(
-            "SELECT id,mode FROM grants WHERE digest=? AND expires>unixepoch()",
-            [digest],
-            |r| {
-                Ok(Grant {
-                    id: r.get(0)?,
-                    mode: r.get(1)?,
-                })
-            },
-        )
-        .context("授权已失效")?)
+    db.query_row(
+        "SELECT id,mode FROM grants WHERE digest=? AND expires>unixepoch()",
+        [digest],
+        |r| {
+            Ok(Grant {
+                id: r.get(0)?,
+                mode: r.get(1)?,
+            })
+        },
+    )
+    .context("授权已失效")
 }
 #[derive(Default)]
 pub struct Watch {

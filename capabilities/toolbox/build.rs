@@ -16,7 +16,7 @@ fn main() {
             .arg(format!("/out:{}",file.display()))
             .arg("apps\\Common.cs")
             .arg(format!("apps\\{name}.cs"))
-            .args(if name=="Window"{vec!["apps\\Movie.cs","apps\\FormFill.cs","apps\\Region.cs"]}else{vec![]})
+            .args(if name=="Window"{vec!["apps\\Movie.cs","apps\\FormFill.cs","apps\\Region.cs"]}else{vec!["apps\\Tabular.cs","apps\\Sheet.cs","apps\\Report.cs","apps\\OfficeForm.cs","apps\\Revision.cs","apps\\RevisionForm.cs"]})
             .status().expect("Windows .NET Framework compiler");
         assert!(status.success(), "Cannot build {name}");
         let hash = Sha256::digest(fs::read(&file).unwrap());
