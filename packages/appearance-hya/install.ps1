@@ -1,21 +1,28 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Status','Install','Rollback','Remove','Enable','Disable')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('Status','Install','Rollback','Remove','Enable','Disable','Sample','Preview','Wear')][string]$Action,
     [Parameter(Mandatory)][string]$ProfileDir,
     [string]$HostExe="$PSScriptRoot/../../../Servant/target/release/haiyue-pet.exe",
     [ValidateSet('Provider','Asset')][string]$Kind='Asset',
     [ValidatePattern('^[a-z0-9-]+(\.[a-z0-9-]+)*$')][string]$Id,
     [string]$Index="$PSScriptRoot/../../dist/appearance/repository/index.json",
-    [string]$IndexSha256
+    [string]$IndexSha256,
+    [ValidatePattern('^[a-z0-9_-]{1,32}$')][string]$Motion='idle',
+    [string]$Actor,
+    [ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedRevision,
+    [string]$Outfit
 )
 $ErrorActionPreference='Stop'
 $old=$env:LOCALAPPDATA
 $exe=(Resolve-Path -LiteralPath $HostExe).Path
 function Invoke-AppearanceHost([string[]]$Command){
+    if($ExpectedRevision -and $Action -notin 'Preview','Sample','Status'){
+        $Command=@('if-match',$ExpectedRevision)+$Command
+    }
     $answer=& $exe --appearance @Command 2>&1|Out-String
     if($LASTEXITCODE){throw "Native appearance operation failed. $answer"}
-    $answer | ConvertFrom-Json
+    $answer | ConvertFrom-Json -Depth 16
 }
 function Read-VerifiedBytes([string]$File,[string]$Sha,[int]$Limit){
     $info=Get-Item -Force -LiteralPath $File
@@ -58,7 +65,13 @@ try{
     if($Action -eq 'Status'){return Invoke-AppearanceHost @('status')}
     if(!$Id -or $Id.Length -gt 64){throw 'The target ID is required'}
     $operation=($Action+'-'+$Kind).ToLowerInvariant()
-    if($Action -ne 'Install'){return Invoke-AppearanceHost @($operation,$Id)}
+    if($Action -in 'Preview','Sample','Wear' -and $Kind -ne 'Asset'){throw 'Select an asset'}
+    if($Action -eq 'Preview'){return Invoke-AppearanceHost @('reel-asset',$Id,$Motion)}
+    if($Action -eq 'Wear'){
+        if(!$Actor -or !$Outfit){throw 'Refresh the active profile before wearing'}
+        return Invoke-AppearanceHost @('wear-asset',$Id,$Actor,$Outfit)
+    }
+    if($Action -notin 'Install','Sample'){return Invoke-AppearanceHost @($operation,$Id)}
     $path=(Resolve-Path -LiteralPath $Index).Path
     $utf8=[Text.UTF8Encoding]::new($false,$true)
     $catalog=$utf8.GetString((Read-VerifiedBytes $path $IndexSha256 128KB))|ConvertFrom-Json -Depth 10
@@ -85,6 +98,17 @@ try{
     $dir=[IO.Directory]::CreateDirectory((Join-Path $stage.FullName $Id)).FullName
     Expand-VerifiedArt $blob $Id $dir
     [IO.File]::WriteAllText($descriptor,($binding|ConvertTo-Json -Compress -Depth 6))
+    if($Action -eq 'Sample'){
+        $meta=$catalog.provider
+        if($meta.id -cnotmatch '^[a-z0-9-]+(\.[a-z0-9-]+)*$' -or $meta.version -notmatch '^\d+\.\d+\.\d+$' -or
+           $meta.file -cne "$($meta.id)-$($meta.version).json"){throw 'Invalid sample provider'}
+        $parentFile=Join-Path $stage.FullName 'sample-parent.json'
+        $bytes=Read-VerifiedBytes (Join-Path (Split-Path -Parent $path) $meta.file) $meta.sha256 8192
+        $module=$utf8.GetString($bytes)|ConvertFrom-Json
+        if($module.version -cne $meta.version -or $module.id -cne $meta.id){throw 'Wrong sample provider version'}
+        [IO.File]::WriteAllBytes($parentFile,$bytes)
+        return Invoke-AppearanceHost @('reel-source',$dir,$descriptor,$parentFile,$Motion)
+    }
     return Invoke-AppearanceHost @($operation,$dir,$descriptor)
 }finally{
     $env:LOCALAPPDATA=$old

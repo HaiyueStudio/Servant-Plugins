@@ -34,6 +34,7 @@ try{
     & "$PSScriptRoot/pack.ps1" -OutputDir $repo|Out-Null
     & python -X utf8 "$PSScriptRoot/fixtures.py" $repo
     if($LASTEXITCODE){throw 'Candidate preparation failed'}
+    & "$PSScriptRoot/gallery-check.ps1" -WorkDir $work
     Assert-Refused {Invoke-Module Install whale} '插件快照'
     if((Invoke-Module Status).assets.Count){throw 'Partial installation'}
     Assert-Refused {Invoke-Module Install parent -BadHash} 'Integrity mismatch'

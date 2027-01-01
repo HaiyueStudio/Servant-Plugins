@@ -39,13 +39,17 @@ def candidate(label):
             data = {m.split('/')[1]:z.read(m) for m in z.namelist()}
         avatar = json.loads(data['avatar.json'])
         new = {'child':'1.0.1','corrupt':'1.0.2','mismatch':'1.0.3','injected':'1.0.4',
-               'tampered':'1.0.5','path':'1.0.6','missing':'1.0.7','rebound':'1.0.8'}[label]
+               'tampered':'1.0.5','path':'1.0.6','missing':'1.0.7','rebound':'1.0.8','optional':'1.0.9'}[label]
         item['version'] = binding['version'] = avatar['version'] = new
         binding['rates']['think'] = 0.9
         if label == 'injected':
             binding['scope'] = 'maple'
         if label == 'corrupt':
             data[avatar['clips']['think']['file']] = b'invalid HYA'
+        if label == 'optional':
+            removed = avatar['clips'].pop('pat')
+            if removed['file'] not in {c['file'] for c in avatar['clips'].values()}:
+                data.pop(removed['file'])
         if label == 'missing':
             removed = avatar['clips'].pop('think')
             data.pop(removed['file'])
@@ -64,5 +68,5 @@ def candidate(label):
     write(root / (label+'.json'),catalog)
 
 
-for case in ('parent','parent-major','child','corrupt','mismatch','injected','tampered','path','missing','rebound'):
+for case in ('parent','parent-major','child','corrupt','mismatch','injected','tampered','path','missing','rebound','optional'):
     candidate(case)

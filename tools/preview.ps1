@@ -64,13 +64,35 @@ try {
     }
     $result=& "$work/HaiyuePet.exe" --extension-test tools '帮助' 2>&1|Out-String
     if($LASTEXITCODE -or $result -notmatch '表格' -or $result -notmatch '配对项目'){throw "Extension unavailable $result"}
-    Copy-Item -LiteralPath tools/run-preview.ps1 -Destination "$work/Start.ps1"
+    # Copy only the indexed, verified artifacts and two launcher scripts. Keep
+    # the trusted digest separate from the archive directory. No Node at launch.
+    if($status.gallery_api -ne 1){throw 'Host lacks the appearance gallery interface'}
+    $dir=[IO.Directory]::CreateDirectory("$work/appearance/repository").FullName
+    foreach($script in 'gallery.ps1','install.ps1'){
+        Copy-Item -LiteralPath "$module/$script" -Destination "$work/appearance/$script"
+    }
+    Copy-Item -LiteralPath $appearance.Path -Destination "$dir/index.json"
+    if((Get-FileHash -LiteralPath "$dir/index.json").Hash -ne $appearance.Hash){throw 'Catalog changed'}
+    $local=Get-Content -LiteralPath "$dir/index.json" -Raw|ConvertFrom-Json
+    foreach($part in @($local.provider)+@($local.assets)){
+        if($part.file -cnotmatch '^(servant\.hya|haiyue\.(whale|maple))-\d+\.\d+\.\d+\.(json|zip)$'){
+            throw 'Unexpected appearance artifact'
+        }
+        $source=Join-Path (Split-Path -Parent $appearance.Path) $part.file
+        $dest=Join-Path $dir $part.file
+        Copy-Item -LiteralPath $source -Destination $dest
+        if((Get-FileHash -LiteralPath $dest).Hash -ne $part.sha256){throw 'Artifact changed'}
+    }
+    $launcher=(Get-Content -LiteralPath tools/run-preview.ps1 -Raw).Replace('__GALLERY_SHA256__',$appearance.Hash)
+    [IO.File]::WriteAllText("$work/Start.ps1",$launcher)
     & ./tools/shortcuts.ps1 -Preview $work
     foreach($app in 'Window','Office','Projects','Text'){
         if(!(Test-Path -LiteralPath "$work/$app.lnk" -PathType Leaf) -or !(Test-Path -LiteralPath "$work/tools/dist/Servant$app.exe" -PathType Leaf)){
             throw "Missing preview application $app"
         }
     }
+    if(!(Test-Path -LiteralPath "$work/Gallery.lnk" -PathType Leaf)){throw 'Missing gallery shortcut'}
+    "Verified offline gallery, native sampler and pinned appearance artifacts"
     "Preview $work/Start.ps1"
     if($Launch){& "$work/Start.ps1"}
 }finally{
