@@ -123,12 +123,18 @@ internal static partial class App {
         try{using(var s=Console.OpenStandardOutput())s.Write(data,0,data.Length);}
         catch(IOException){} // The caller may already have ended the session.
     }
+    // Optional standalone entry points must never share the --tool channel.
+    static partial void Standalone(string option,ref Form window);
     [STAThread]
     internal static int Main(string[] args) {
-        if(args.Length==0) {
+        if(args.Length==0||(args.Length==1&&args[0]=="--frames")) {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(Desktop());
+            Form window=null;
+            if(args.Length==0)window=Desktop();
+            else Standalone(args[0],ref window);
+            if(window==null)return 2;
+            Application.Run(window);
             return 0;
         }
         if(args.Length!=1||args[0]!="--tool")return 2;

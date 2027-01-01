@@ -70,6 +70,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | office.revise | ticket | 已授权的修改副本，原件保留 |
 | office.review | ticket | 已预览的 Word 段落摘录、Excel 筛选摘要或仅统计结果 |
 | office.extract | ticket | 生成新 XLSX，包含所授权的匹配行、分组结果或分组图表 |
+| window.frame | ticket | 保存核对过的一帧为 PNG，返回 path、format、bytes、width、height、frame、frames、fps |
 | window.capture、window.record | ticket | 截图 PNG 或无声 AVI，返回文件信息、像素尺寸、遮挡数和帧信息 |
 | window.inspect、window.invoke | ticket | message 返回控件信息或执行摘要，data 为空 |
 | window.fill、window.form | ticket | data.verified 为核对完成的输入框数量，data.submitted 为 false |
@@ -97,6 +98,17 @@ export async function setReviewedChoice(installation, scope, ticket) {
 - 两项操作均为 interact，取消方式为 none。未启动前可以取消调用。任务开始后等待结束。核对成功只返回 `changed`、`verified` 和 `submitted` 三个布尔字段，未附带标题、名称、选项或原值。submitted 为 false 仅表示工具未点击提交。
 - 若工具已尝试操作而无法确认结果，JSONL 返回 `ok=false` 和 `error.code=unverified`，Node SDK 抛出同码 ToolError。多项填表也会在部分写入后核对失败时返回此错误，并保留已尝试项数。超时、连接中断和未知错误同样可能发生在写入之后。请让用户核实实际状态，不能盲目重试。
 - `npm run check:choices` 运行受控表单和真实宿主，测试本地选取、预检、授权、不同客户端并发及控件联动。测试不枚举用户的窗口。
+
+### 录屏取帧
+
+工具箱 0.20.0 新增独立权限 `window.frame`。用户在录屏选帧窗口接收当前档案交接的录屏，查看后暂停并授权。只将最终选帧码交给应用，不传原交接码。传入其他路径、时间或帧号会被拒绝。该授权既不能开始新录屏，也不能提取其他帧。`window.record` 和 `window.capture` 不包含这项权限。
+
+~~~js
+const {data} = await call('window.frame', {ticket});
+const seconds = (data.frame - 1) / data.fps;
+~~~
+
+从 1 开始编号。frames 是实际封装的帧数，提前停止时以文件为准。返回的路径指向原尺寸 PNG。图文说明需要另行核对这份 PNG。每次交接只允许一次保存，截止时间以原录屏交接为准。若保存过程中断连，请先查最近成果，不要自动重试。
 
 ### 图文说明
 

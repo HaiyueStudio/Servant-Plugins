@@ -221,6 +221,14 @@ pub const TOOLS: &[Tool] = &[
     ),
     tool!(
         "Window",
+        "frame",
+        ["录屏取帧"],
+        Ticket,
+        "create",
+        "从已在窗口助手核对的录屏中另存指定一帧为 PNG"
+    ),
+    tool!(
+        "Window",
         "inspect",
         ["查看控件"],
         Ticket,

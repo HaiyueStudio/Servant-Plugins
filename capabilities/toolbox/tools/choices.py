@@ -26,12 +26,12 @@ def install(root):
     shutil.copyfile(BASE.parents[2]/'Servant/target/release/haiyue-pet.exe', root/'HaiyuePet.exe')
     subprocess.run(['pwsh','-NoProfile','-File',root/'tools/tools/register.ps1','Install'], check=True, timeout=20)
     lib=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319'
-    sources=[BASE/'apps'/(n+'.cs') for n in ('Common','Recent','RecentForm','Window','Movie','FormFill','Plan','PlanEditor','Choice','ChoicePicker','Region','Privacy')]
+    sources=[BASE/'apps'/(n+'.cs') for n in ('Common','Recent','RecentForm','Window')]
     subprocess.run([lib/'csc.exe','/nologo','/codepage:65001','/target:exe','/platform:x64',
                     '/main:ChoiceFixture','/out:'+str(root/'only-sample.exe'),'/lib:'+str(lib/'WPF'),
                     '/r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,'
                     'UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll',
-                    *sources,BASE/'tools/ChoiceFixture.cs'], check=True,timeout=18)
+                    *sources,'@apps/Window.rsp',BASE/'tools/ChoiceFixture.cs'], cwd=BASE,check=True,timeout=18)
 
 
 @contextmanager

@@ -88,6 +88,7 @@ internal static partial class App {
     }
     static string Perform(string op,string arg,string scope){
         DpiAware();
+        if(op=="frame")return ReceiveFrame(arg,scope);
         if((!actions.Contains(op)&&!PickerOp(op)&&op!="review-check"&&op!="review-select"&&op!="review-plan")||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
         Ticket t=RedeemOnce<Ticket>(arg,scope);
         if(t.Op!=ExpectedOp(t,op))throw new InvalidOperationException("授权动作不符。");
@@ -263,6 +264,11 @@ internal static partial class App {
     internal static Form WindowForm(Func<IntPtr,IEnumerable<Ticket>> choices,Func<Form,string,bool> confirm){
         var f=Panel("窗口助手",617);
         ResultsButton(f,448);
+        f.Controls.OfType<Label>().First(l=>l.Text==f.Text).Width=245;
+        var frames=ButtonAt(f,"录屏选帧",290,12,146);
+        frames.Click+=(o,e)=>{
+            using(var picker=FrameForm(confirm))picker.ShowDialog(f);
+        };
         var binding=ScopeField(f,532);
         var scopeHelp=f.Controls.OfType<Label>().Single(item=>item.AccessibleName=="范围说明");
         string optionalScope=scopeHelp.Text;
@@ -333,6 +339,7 @@ internal static partial class App {
             scopeHelp.Text=planning?"组合填表授权必须粘贴 /tools 当前范围 的结果。直接执行无需填写。":optionalScope;
             choose.Visible=picking;
             editPlan.Visible=planning;
+            frames.Enabled=!running;
             editPlan.Enabled=planning&&chosen!=null&&!running;
             hint.Visible=picking||planning;
             hint.Text=planning?"可组合 1–6 项。授权给桌宠时，请先填写下方的档案范围。":"可从所选窗口读取名称。选取后仍需确认操作。";

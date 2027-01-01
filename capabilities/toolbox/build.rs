@@ -10,16 +10,8 @@ fn main() {
         let file = out.join(format!("Servant{name}.exe"));
         let extra: &[&str] = match name {
             "Projects" => &["apps\\Mailbox.cs", "apps\\MailCopy.cs", "apps\\Activity.cs"],
-            "Window" => &[
-                "apps\\Movie.cs",
-                "apps\\Choice.cs",
-                "apps\\ChoicePicker.cs",
-                "apps\\FormFill.cs",
-                "apps\\Plan.cs",
-                "apps\\PlanEditor.cs",
-                "apps\\Region.cs",
-                "apps\\Privacy.cs",
-            ],
+            // Shared with the native UI and recording fixtures.
+            "Window" => &["@apps\\Window.rsp"],
             "Office" => &[
                 "apps\\Tabular.cs",
                 "apps\\Sheet.cs",

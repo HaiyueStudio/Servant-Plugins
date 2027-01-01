@@ -156,7 +156,7 @@ def integration(root):
     exe = root / 'tools/dist/servant-tools.exe'
     catalog = json.loads(subprocess.check_output([exe, '--tool-catalog']))
     ids = [t['id'] for t in catalog['tools']]
-    assert len(ids) == len(set(ids)) == 30
+    assert len(ids) == len(set(ids)) == 31
     assert all(not t['inputSchema']['additionalProperties'] for t in catalog['tools'])
     assert all(t['oneUseTicket'] for t in catalog['tools'] if t['id'].startswith('window.'))
     assert not any('project' in item for item in ids)
@@ -175,7 +175,7 @@ def integration(root):
         counts = finish(api, job)['data']
         assert (counts['characters'], counts['han'], counts['words'], counts['lines']) == (14,2,1,2), counts
         assert api('poll', job=job)['error']['code'] == 'unknown_job'
-    print('PASS 30 schema entries, least privilege, input rejection, one in-flight job')
+    print('PASS 31 schema entries, least privilege, input rejection, one in-flight job')
     with connect(root, ids) as api:
         for blocked in ['project.reply', 'project.send', 'servant_send', '确认发件', '回复项目']:
             denial=api('call', tool=blocked, input={})

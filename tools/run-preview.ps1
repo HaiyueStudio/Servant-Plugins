@@ -1,5 +1,5 @@
 #requires -Version 7.4
-param([ValidateSet('Pet','Gallery','Window','Office','Projects','Text')][string]$App='Pet')
+param([ValidateSet('Pet','Gallery','Window','Frames','Office','Projects','Text')][string]$App='Pet')
 $ErrorActionPreference='Stop'
 $old=$env:LOCALAPPDATA
 try {
@@ -14,6 +14,10 @@ try {
             Add-Type -AssemblyName System.Windows.Forms
             [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'形象与动作','OK','Error')
         }
+        return
+    }
+    if($App -eq 'Frames'){
+        & "$PSScriptRoot/tools/dist/ServantWindow.exe" --frames
         return
     }
     $exe=if($App -eq 'Pet'){"$PSScriptRoot/HaiyuePet.exe"}else{"$PSScriptRoot/tools/dist/Servant$App.exe"}

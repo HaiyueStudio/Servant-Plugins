@@ -16,7 +16,7 @@ class GuideFixture : Form {
     static object InvokeApp(Type app,string method,params object[] args){
         return app.GetMethod(method,Flags).Invoke(null,args);
     }
-    static void CaptureSample(Type app){
+    static void CaptureSample(Type app,bool movie){
         using(var form=new GuideFixture{Text="Servant isolated guide",FormBorderStyle=FormBorderStyle.None,
                 ShowInTaskbar=false,Opacity=.02,BackColor=Color.White,ClientSize=new Size(640,280)}){
             form.Controls.Add(new Label{Text="工作台",Left=26,Top=28,AutoSize=true,Font=new Font("Microsoft YaHei UI",18)});
@@ -24,12 +24,24 @@ class GuideFixture : Form {
             var step=new Label{Left=220,Top=81,Width=380,Height=146,TextAlign=ContentAlignment.MiddleCenter,
                 ForeColor=Color.White,BackColor=Color.Teal,Font=new Font("Microsoft YaHei UI",16)};
             form.Controls.Add(step);
+            int tick=0;
+            var animation=new Timer{Interval=85};
+            animation.Tick+=(o,e)=>{
+                tick++;
+                step.BackColor=Color.FromArgb(30+tick*23%175,75+tick*9%145,145+tick*11%90);
+                step.Text="验收步骤   "+tick;
+                form.Refresh();
+            };
+            if(movie)animation.Start();
+            System.Threading.EventWaitHandle stop=null;
             form.Shown+=async(o,e)=>{
                 try{
                     int i=0;
                     while(true){
                         var scope=await Task.Run(()=>Console.ReadLine());
                         if(scope==null)break;
+                        bool longest=movie&&scope.StartsWith("long:");
+                        if(longest)scope=scope.Substring(5);
                         i++;
                         step.BackColor=i%2==1?Color.Teal:Color.SteelBlue;
                         step.Text=i%2==1?"选择文件":"核对内容";
@@ -41,13 +53,19 @@ class GuideFixture : Form {
                         kind.GetField("Area").SetValue(ticket,new int[]{layout[0],layout[1],0,0,layout[0],layout[1]});
                         kind.GetField("Masks").SetValue(ticket,new int[]{10,85,190,97});
                         var issue=app.GetMethods(Flags).Single(m=>m.Name=="Issue"&&m.GetParameters().Length==4);
-                        string code=(string)issue.Invoke(null,new object[]{ticket,"capture","",scope});
+                        string code=(string)issue.Invoke(null,new object[]{ticket,movie?"record":"capture",movie?(longest?"30,15":"2,8"):"",scope});
+                        if(movie&&scope=="desktop"){
+                            stop=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,
+                                (string)InvokeApp(app,"EventName",code));
+                        }
                         Console.WriteLine(code);
                     }
                 }catch(Exception ex){Console.Error.WriteLine(ex);Environment.ExitCode=1;}
                 finally{form.Close();}
             };
             Application.Run(form);
+            animation.Dispose();
+            if(stop!=null)stop.Dispose();
         }
     }
     static void Expire(Type app){
@@ -156,7 +174,7 @@ class GuideFixture : Form {
         Application.SetCompatibleTextRenderingDefault(false);
         Console.OutputEncoding=new UTF8Encoding(false);
         var app=Assembly.LoadFrom(Path.GetFullPath(args[0])).GetType("App",true);
-        if(args[1]=="capture")CaptureSample(app);
+        if(args[1]=="capture"||args[1]=="movie")CaptureSample(app,args[1]=="movie");
         else if(args[1]=="expire")Expire(app);
         else Editor(app,args[1],args.Length>2?args[2]:"");
         return Environment.ExitCode;

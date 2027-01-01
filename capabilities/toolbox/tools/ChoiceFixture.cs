@@ -41,7 +41,12 @@ internal class ChoiceFixture : Form {
         plan=new ComboBox{AccessibleName="频率",Left=25,Top=105,Width=210,DropDownStyle=ComboBoxStyle.DropDownList};
         plan.Items.AddRange(new[]{"SYNTH_PRIVATE","每天","每周","每月"});
         plan.SelectedIndex=0;
+        // The WinForms UIA provider can repeat a notification for the
+        // same index. Count actual transitions, including a nested rewrite.
+        int lastIndex=plan.SelectedIndex;
         plan.SelectedIndexChanged+=(o,e)=>{
+            if(lastIndex==plan.SelectedIndex)return;
+            lastIndex=plan.SelectedIndex;
             changes++;
             if(rewrite&&plan.SelectedIndex==2)plan.SelectedIndex=0;
         };
