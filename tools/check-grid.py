@@ -81,6 +81,10 @@ for run in range(2):
         print(winmsg,flush=True)
     finally:s.close()
 assert '2 局' in command('陪玩习惯')
+if '--learning' in sys.argv:
+    assert '大肥鱼' in command('学习报告')
+    report=command('学习报告 大肥鱼')
+    assert '近局记录 2/2 胜' in report and '保留原策略' in report and '已采用' in report,report
 s,msg=launch()
 paths=[]
 try:
@@ -95,10 +99,17 @@ try:
 finally:s.close()
 for owner in ['maple/fixture','whale/other']:
     assert 'dafeiyu' not in command('陪玩习惯',owner)
+    if '--learning' in sys.argv:
+        empty=command('学习报告 大肥鱼',owner)
+        assert '尚无有效对局' in empty and '暂无训练记录' in empty,empty
     s,msg=launch(owner)
     try:assert '默认' in msg and '探索 135 ' in msg,msg
     finally:s.close()
 command('关闭陪玩学习')
+if '--learning' in sys.argv:
+    paused=command('学习报告 大肥鱼')
+    assert '已停用' in paused and '近局记录 2/2 胜' in paused,paused
+    print('PASS scoped driver report and pause',flush=True)
 s,msg=launch()
 try:assert '默认' in msg
 finally:s.close()

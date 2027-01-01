@@ -1,6 +1,6 @@
 {
   "name": "@servant/game-triangle-calendar-puzzle",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "license": "UNLICENSED",
   "servant": {

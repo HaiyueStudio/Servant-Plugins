@@ -46,6 +46,14 @@ try {
     & "$work/play/tools/register.ps1" Install
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
     foreach($slug in 'whale-maker','dafeiyu'){& "$work/play/tools/adapters.ps1" Install $slug}
+    foreach ($title in '鲸屿制造','大肥鱼') {
+        $report=& "$work/HaiyuePet.exe" --extension-test play "学习报告 $title" 2>&1|Out-String
+        if($LASTEXITCODE -or $report -notmatch 'active=false' -or !$report.Contains("$title · 学习报告") -or
+            $report -notmatch '学习已关闭' -or $report -notmatch '暂无训练记录'){
+            throw "Expected an empty, opt-in game profile for $title"
+        }
+        "Verified $title report, learning disabled"
+    }
     $result=& "$work/HaiyuePet.exe" --extension-test tools '帮助' 2>&1|Out-String
     if($LASTEXITCODE -or $result -notmatch '表格' -or $result -notmatch '配对项目'){throw "Extension unavailable $result"}
     Copy-Item -LiteralPath tools/run-preview.ps1 -Destination "$work/Start.ps1"

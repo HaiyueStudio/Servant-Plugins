@@ -1,4 +1,5 @@
 //! Sandboxed third-party game drivers. Only versioned, bounded policy data crosses sessions.
+mod report;
 mod validation;
 use crate::{
     adapters,
@@ -8,6 +9,7 @@ use crate::{
     wire::{Entry, Snapshot},
 };
 use anyhow::{Context, Result, ensure};
+pub use report::report;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -18,11 +20,19 @@ pub struct Feedback {
     game: String,
     version: String,
     grant: Vec<u8>,
+    applied: Option<i64>,
     data: Value,
 }
 impl Feedback {
     pub fn commit(self, m: &Memory) -> Result<()> {
-        record(m, &self.game, &self.version, &self.grant, &self.data)
+        record_with_pace(
+            m,
+            &self.game,
+            &self.version,
+            &self.grant,
+            &self.data,
+            self.applied,
+        )
     }
 
     #[cfg(test)]
@@ -31,6 +41,7 @@ impl Feedback {
             game: "fixture".into(),
             version: "1".into(),
             grant: prior(m, "fixture", "1")?.unwrap().0,
+            applied: None,
             data: json!({"won":true,"samples":5,"pace":72}),
         })
     }
@@ -43,11 +54,16 @@ pub struct Driver {
     game: String,
     actor: String,
     grant: Option<Vec<u8>>,
+    applied: Option<i64>,
     feedback: bool,
     recorded: u64,
 }
 fn db() -> Result<Connection> {
     let db = Connection::open(crate::pipe::home()?.join("adapters/skills.sqlite3"))?;
+    setup(&db)?;
+    Ok(db)
+}
+fn setup(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS skills(actor TEXT,driver TEXT,version TEXT,params TEXT NOT NULL,PRIMARY KEY(actor,driver,version))")?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS driver_trials(
@@ -61,7 +77,7 @@ fn db() -> Result<Connection> {
         fit_losses INTEGER NOT NULL, held_n INTEGER NOT NULL, held_wins INTEGER NOT NULL,
         held_losses INTEGER NOT NULL)",
     )?;
-    Ok(db)
+    Ok(())
 }
 fn valid_policy(p: &Value) -> bool {
     p.as_array().is_some_and(|a| {
@@ -70,12 +86,17 @@ fn valid_policy(p: &Value) -> bool {
                 .all(|n| n.as_i64().is_some_and(|x| (-32768..=32767).contains(&x)))
     })
 }
+fn package(game: &str) -> Result<Package> {
+    let id = format!("adapter.{game}");
+    let dir = adapters::native(&id, "driver")?.context("游戏驱动未安装")?;
+    let pkg = Package::inspect(&dir)?;
+    ensure!(!pkg.pinned && !pkg.generated && !pkg.policy && pkg.id == id);
+    Ok(pkg)
+}
 impl Driver {
     pub fn connect(game: &str, actor: &str, stop: Arc<AtomicBool>, training: bool) -> Result<Self> {
-        let id = format!("adapter.{game}");
-        let dir = adapters::native(&id, "driver")?.context("游戏驱动未安装")?;
-        let pkg = Package::inspect(&dir)?;
-        ensure!(!pkg.pinned && !pkg.generated && !pkg.policy && pkg.id == id);
+        let pkg = package(game)?;
+        let id = &pkg.id;
         let mut rpc = pkg.start(stop, training)?;
         let mut request = json!({"op":"catalog","cooperation_api":1});
         if training {
@@ -119,6 +140,7 @@ impl Driver {
             split,
             game: game.into(),
             actor: actor.into(),
+            applied: None,
             grant: None,
             feedback,
             recorded: 0,
@@ -144,6 +166,7 @@ impl Driver {
         if p["op"] == "start" {
             ensure!(p["game"] == self.game);
             self.grant = None;
+            self.applied = None;
             self.recorded = 0;
             p["parameters"] = self.policy.clone();
             if self.feedback {
@@ -154,6 +177,7 @@ impl Driver {
                 && let Some((grant, pace)) = prior(&m, &self.game, &self._package.version)?
             {
                 self.grant = Some(grant);
+                self.applied = pace;
                 if let Some(v) = pace {
                     p["pace"] = json!(v);
                 }
@@ -176,6 +200,7 @@ impl Driver {
                 game: self.game.clone(),
                 version: self._package.version.clone(),
                 grant: grant.clone(),
+                applied: self.applied,
                 data,
             })
         } else {
@@ -212,6 +237,23 @@ fn compare(d: &mut Driver, proposal: &Value, seeds: &[String]) -> Result<Paired>
     );
     Ok(Paired::new(&a, &b))
 }
+fn rollback_target(
+    db: &Connection,
+    actor: &str,
+    id: &str,
+    version: &str,
+    current: &Value,
+) -> Result<(i64, String)> {
+    let (row, baseline, expected):(i64,String,String)=db.query_row(
+        "SELECT id,baseline,candidate FROM driver_trials WHERE actor=? AND driver=? AND version=? AND status='accepted' ORDER BY id DESC LIMIT 1",
+        params![actor,id,version], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?.context("没有可回退的训练")?;
+    ensure!(
+        &serde_json::from_str::<Value>(&expected)? == current,
+        "当前策略与训练记录不一致，无法安全回退"
+    );
+    Ok((row, baseline))
+}
+
 pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
     let mut d = Driver::connect(&g.id, actor, Arc::default(), true)?;
     let mut conn = db()?;
@@ -221,8 +263,7 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
     for _ in 0..if action == "自迭代游戏" { 8 } else { 1 } {
         let rollback = action == "回退训练";
         let previous = if rollback {
-            Some(conn.query_row("SELECT id,baseline FROM driver_trials WHERE actor=? AND driver=? AND version=? AND status='accepted' ORDER BY id DESC LIMIT 1",
-                params![actor,id,version], |r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).optional()?.context("没有可回退的训练")?)
+            Some(rollback_target(&conn, actor, &id, &version, &d.policy)?)
         } else {
             None
         };
@@ -241,8 +282,8 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
         let fit = compare(&mut d, &proposed, &fit_seeds)?;
         let test = compare(&mut d, &proposed, &held_seeds)?;
         let (before, after, control, held) = (fit.before, fit.after, test.before, test.after);
-        let accept =
-            rollback || (proposed != d.policy && fit.passes(exhaustive) && test.passes(exhaustive));
+        let reason = validation::rejection(proposed == d.policy, exhaustive, &fit, &test);
+        let accept = rollback || reason.is_none();
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let current: Option<String> = tx
             .query_row(
@@ -252,10 +293,15 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
             )
             .optional()?;
         ensure!(
-            current.as_deref().unwrap_or("null") == d.policy.to_string(),
+            serde_json::from_str::<Value>(current.as_deref().unwrap_or("null"))? == d.policy,
             "训练期间策略已改变"
         );
-        if let Some((row, _)) = previous {
+        if let Some((row, baseline)) = previous {
+            // A second process can undo and reapply the same policy while we benchmark.
+            ensure!(
+                rollback_target(&tx, actor, &id, &version, &d.policy)? == (row, baseline),
+                "回退目标已改变"
+            );
             ensure!(
                 tx.execute(
                     "UPDATE driver_trials SET status='reverted' WHERE id=? AND status='accepted'",
@@ -293,6 +339,9 @@ pub fn train(g: &Entry, actor: &str, action: &str) -> Result<String> {
             fit.total,test.total,fit.gains+test.gains,fit.losses+test.losses
         ));
         if !accept {
+            if let Some(reason) = reason {
+                report.push(reason);
+            }
             break;
         }
         d.policy = proposed;
@@ -320,21 +369,42 @@ fn prior(m: &Memory, game: &str, version: &str) -> Result<Option<(Vec<u8>, Optio
         )
         .optional()?)
 }
+#[cfg(test)]
 fn record(m: &Memory, game: &str, version: &str, grant: &[u8], v: &Value) -> Result<()> {
-    let (Some(pace @ 0..=100), Some(3..=100000), Some(won)) = (
+    record_with_pace(m, game, version, grant, v, None)
+}
+const RECENT_LIMIT: i64 = 12;
+fn record_with_pace(
+    m: &Memory,
+    game: &str,
+    version: &str,
+    grant: &[u8],
+    v: &Value,
+    applied: Option<i64>,
+) -> Result<()> {
+    let (Some(pace @ 0..=100), Some(samples @ 3..=100000), Some(won)) = (
         v["pace"].as_i64(),
         v["samples"].as_i64(),
         v["won"].as_bool(),
     ) else {
         return Ok(());
     };
-    m.db.execute("INSERT INTO driver_pace SELECT scope,?,?,1,?,? FROM pace_grant WHERE scope=? AND grant_id=?
+    let tx = m.db.unchecked_transaction()?;
+    if tx.execute("INSERT INTO driver_pace SELECT scope,?,?,1,?,? FROM pace_grant WHERE scope=? AND grant_id=?
         ON CONFLICT(scope,driver,version) DO UPDATE SET rounds=rounds+1,
         pace=CASE WHEN excluded.success=0 THEN pace
                   WHEN success=0 THEN excluded.pace
                   ELSE (pace*3+excluded.pace+2)/4 END,
         success=(success*3+excluded.success+2)/4",
-        params![game,version,if won { pace } else { 50 },100*(won as i64),m.scope,grant])?;
+        params![game,version,if won { pace } else { 50 },100*(won as i64),m.scope,grant])? == 1 {
+        tx.execute("INSERT INTO pace_recent(scope,driver,version,round_no,won,samples,measured,applied)
+            SELECT scope,driver,version,rounds,?,?,?,? FROM driver_pace WHERE scope=? AND driver=? AND version=?",
+            params![won,samples,pace,applied,m.scope,game,version])?;
+        tx.execute("DELETE FROM pace_recent WHERE scope=?1 AND driver=?2 AND version=?3 AND round_no <=
+            (SELECT rounds-?4 FROM driver_pace WHERE scope=?1 AND driver=?2 AND version=?3)",
+            params![m.scope,game,version,RECENT_LIMIT])?;
+    }
+    tx.commit()?;
     Ok(())
 }
 #[test]

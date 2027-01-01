@@ -62,12 +62,15 @@ def run(host, role):
     watchdog=Timer(30,proc.kill)
     watchdog.start()
     try:
+        expected=['bubble','panel']
+        if '--report' in sys.argv:
+            expected.append('report')
         labels=[]
         passed=False
         for line in proc.stdout:
             if line.startswith('RESULT_VIEW '):
                 _, label, handle = line.split()
-                assert label in ('panel','bubble')
+                assert label in expected
                 labels.append(label)
                 if '--screens' in sys.argv:
                     capture(proc,int(handle),role+'-'+label)
@@ -78,7 +81,7 @@ def run(host, role):
                 print(line.strip(),flush=True)
         result=proc.wait(4)
         assert result==0, proc.stderr.read()[-1000:]
-        assert passed and labels==['bubble','panel']
+        assert passed and labels==expected
     finally:
         watchdog.cancel()
         if proc.poll() is None:
@@ -106,6 +109,20 @@ def exercise(tmp):
     for role in ['whale','maple']:
         extract(next(p for p in packs if p['id']=='haiyue.'+role),index,root/'avatars')
     subprocess.run(['pwsh','-NoProfile','-File',root/'tools/tools/register.ps1','Install'],check=True)
+    if '--report' in sys.argv:
+        # Both avatars share a disposable profile directory. Train only whale/fixture.
+        extract(next(p for p in catalog['plugins'] if p['id']=='play'),DIST,root)
+        def setup(tool,*args):
+            subprocess.run(['pwsh','-NoProfile','-File',root/'play/tools'/(tool+'.ps1'),*args],
+                           check=True,timeout=35)
+        setup('register','Install')
+        setup('adapters','Connect','-Catalog',DIST/'catalog.json',
+              '-Sha256',hashlib.sha256((DIST/'catalog.json').read_bytes()).hexdigest())
+        setup('adapters','Install','whale-maker')
+        p=subprocess.run([host,'--extension-test','play','自迭代游戏 鲸屿制造'],
+                         capture_output=True,timeout=25,encoding='utf-8')
+        assert p.returncode==0 and p.stdout.count('已采用')>=2,(p.stdout,p.stderr[-500:])
+        (root/'with-report').write_text('鲸屿制造',encoding='utf-8')
     if '--regression' in sys.argv:
         for args in [['--speech-test'],['--typing-test'],['--typing-test','--maple']]:
             p=subprocess.run([host,*args],capture_output=True,timeout=22,encoding='utf-8')

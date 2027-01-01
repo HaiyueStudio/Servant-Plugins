@@ -55,7 +55,7 @@ impl State {
                     id: id.clone(),
                     name: title,
                     aliases: vec![id],
-                    controls: "独立驱动 · /play 训练游戏 加游戏名".into(),
+                    controls: "独立驱动 · /play 训练游戏 或 /play 学习报告 加游戏名".into(),
                     adaptive: false,
                     tactical: false,
                     modes: false,

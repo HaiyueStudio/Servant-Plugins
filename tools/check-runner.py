@@ -11,7 +11,7 @@ actor='whale/fixture'
 def request(cmd):
     s=Session(actor,exe)
     try:
-        message=s.call(cmd+' 鲸屿制造' if '游戏' in cmd or cmd=='回退训练' else cmd)['notice']
+        message=s.call(cmd+' 鲸屿制造' if '游戏' in cmd or cmd in ('回退训练','学习报告') else cmd)['notice']
         print(message,flush=True)
         return message
     finally:s.close()
@@ -104,6 +104,8 @@ for scope in ['maple/fixture','whale/other']:
 if '--learning' in sys.argv:
     from learning_evidence import check
     check(actor, 'whale-maker', 6, 41)
+    first=request('学习报告')
+    assert all(x in first for x in ['对照 6 局','留出 41 局','已采用','保留原策略','尚无有效对局']),first
     assert '开启' in request('开启陪玩学习')
 s,trained=launch(actor,True)
 try:
@@ -131,11 +133,18 @@ if '--learning' in sys.argv:
     assert '3 局' in attempt('fall',100)
     declined=attempt('fall',100)
     assert '4 局' in declined and '恢复默认' in declined and '56%' in declined
+    report=request('学习报告')
+    assert all(x in report for x in ['加权趋势 56%','恢复默认','近局记录 2/4 胜','个性化 0/2 胜','默认 2/2 胜','开局下发 100']),report
     recovered=attempt('win',None)
     assert '5 局' in recovered and '可用于新局' in recovered and '67%' in recovered
+    report=request('学习报告')
+    assert all(x in report for x in ['加权趋势 67%','可用于新局','近局记录 3/5 胜','开局下发 默认']),report
     s,_=launch(actor,True,100)
     s.close()
     request('忘记陪玩习惯')
+    erased=request('学习报告')
+    assert '尚无有效对局' in erased and '近局记录' not in erased and '对照 6 局' in erased,erased
+    print('PASS scoped report, measured vs sent pace, decline, recovery and deletion',flush=True)
     assert 'whale-maker' not in request('陪玩习惯')
     s,_=launch(actor,True)
     s.close()

@@ -90,6 +90,8 @@ def exercise(work):
     pkg = packages['play']
     exe = activate(DIST / pkg['file'], 'new', pkg['sha256'])
     run('register', 'Install')
+    legacy_report=validate_scope(exe,'学习报告 大肥鱼')
+    assert '旧记录缺少分组证据' in legacy_report and '旧记录仅保留汇总' in legacy_report,legacy_report
     assert validate_scope(exe, '陪我玩大肥鱼', '路线') == old_scene
     assert '23 / 43 / 67' in validate_scope(exe, '陪我玩鲸屿制造', '已载入训练策略')
     assert '已回退' in validate_scope(exe, '回退训练 大肥鱼')
@@ -99,6 +101,8 @@ def exercise(work):
     connect(current)
     for slug, name in GAMES.items():
         run('adapters', 'Upgrade', slug)
+        report=validate_scope(exe,'学习报告 ' + name)
+        assert '尚无有效对局' in report and '暂无训练记录' in report,report
         keyword = '路线' if slug == 'dafeiyu' else '基础策略'
         fresh = validate_scope(exe, '陪我玩' + name, keyword)
         if slug == 'dafeiyu':
@@ -113,6 +117,9 @@ def exercise(work):
         run('adapters', 'Rollback', slug)
     assert validate_scope(exe, '陪我玩大肥鱼', '路线') == old_scene
     assert '23 / 43 / 67' in validate_scope(exe, '陪我玩鲸屿制造', '已载入训练策略')
+    restored=validate_scope(exe,'学习报告 大肥鱼')
+    assert '旧记录仅保留汇总' in restored and '随机抽样' in restored,restored
+    print('PASS legacy evidence and scoped upgrade reports',flush=True)
     exe = original
     run('register', 'Install')
     assert validate_scope(exe, '陪我玩大肥鱼', '路线') == old_scene

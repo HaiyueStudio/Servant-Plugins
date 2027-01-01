@@ -58,14 +58,38 @@ impl Paired {
             losses: a.iter().zip(b).filter(|(x, y)| x > y).count() as i64,
         }
     }
-    pub fn passes(&self, exhaustive: bool) -> bool {
-        self.after > self.before
-            && if exhaustive {
-                self.losses == 0
-            } else {
-                self.losses <= self.total / 4 && self.gains >= 2 && self.gains > self.losses
-            }
+    fn issue(&self, exhaustive: bool) -> Option<&'static str> {
+        if self.after <= self.before {
+            Some("总分未提高")
+        } else if exhaustive && self.losses != 0 {
+            Some("枚举关卡出现退步")
+        } else if !exhaustive && self.losses > self.total / 4 {
+            Some("退步超过四分之一")
+        } else if !exhaustive && self.gains < 2 {
+            Some("提升不足两局")
+        } else if !exhaustive && self.gains <= self.losses {
+            Some("提升局数未超过退步局数")
+        } else {
+            None
+        }
     }
+
+    #[cfg(test)]
+    pub fn passes(&self, exhaustive: bool) -> bool {
+        self.issue(exhaustive).is_none()
+    }
+}
+
+pub fn rejection(unchanged: bool, exhaustive: bool, fit: &Paired, held: &Paired) -> Option<String> {
+    if unchanged {
+        return Some("候选策略未变化".into());
+    }
+    fit.issue(exhaustive)
+        .map(|reason| format!("对照组{reason}"))
+        .or_else(|| {
+            held.issue(exhaustive)
+                .map(|reason| format!("留出组{reason}"))
+        })
 }
 
 #[cfg(test)]

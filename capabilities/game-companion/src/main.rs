@@ -133,10 +133,11 @@ impl App {
     }
     fn sync_adapters(&mut self) -> Result<()> {
         let t = &mut self.tools;
-        if t.state.provider.is_none() && !t.managing_session() {
-            if adapters::revision()? != t.state.revision {
-                t.state = capability::State::load()?;
-            }
+        if t.state.provider.is_none()
+            && !t.managing_session()
+            && adapters::revision()? != t.state.revision
+        {
+            t.state = capability::State::load()?;
         }
         Ok(())
     }
@@ -163,6 +164,14 @@ impl App {
                     line(modes, MF_STRING, 301 + 2 * i, "进攻");
                 } else {
                     line(games, MF_STRING, 300 + 2 * i, &g.name)
+                }
+            }
+        }
+        if !t.state.drivers.is_empty() {
+            let reports = sub(m, "学习报告");
+            for (i, g) in t.state.catalog.games.iter().enumerate() {
+                if t.state.drivers.contains(&g.id) {
+                    line(reports, MF_STRING, 600 + i, &g.name);
                 }
             }
         }
@@ -198,6 +207,11 @@ impl App {
             11 => t.resume()?,
             12 => t.command(json!({"op":"takeover"}))?,
             13 => t.stop(),
+            600..=699 => {
+                let g = t.state.catalog.games.get(id - 600).context("找不到游戏")?;
+                ensure!(t.state.drivers.contains(&g.id));
+                return Ok(Some(drivers::report(g, &self.db)?));
+            }
             provider_menu::FIRST.. => {
                 let event = t
                     .providers
@@ -223,16 +237,37 @@ impl App {
             self.forge = Some((slug.into(), adapter_commands::forge(slug)?));
             return Ok(None);
         }
+        if s == "学习报告" {
+            let names = t
+                .state
+                .catalog
+                .games
+                .iter()
+                .filter(|g| t.state.drivers.contains(&g.id))
+                .map(|g| g.name.as_str())
+                .collect::<Vec<_>>();
+            return Ok(Some(if names.is_empty() {
+                "请先安装独立游戏驱动，例如鲸屿制造或大肥鱼。".into()
+            } else {
+                format!(
+                    "输入 /play 学习报告 加游戏名，可查看实战趋势与训练结果。已安装游戏有 {}",
+                    names.join("、")
+                )
+            }));
+        }
         if let Some((action, name)) = s.split_once(' ')
-            && matches!(action, "训练游戏" | "自迭代游戏" | "回退训练")
+            && matches!(action, "训练游戏" | "自迭代游戏" | "回退训练" | "学习报告")
         {
-            ensure!(!busy, "请先结束对局");
             let g = t
                 .state
                 .catalog
-                .lookup(name)
+                .lookup(name.trim())
                 .context("请先安装独立游戏驱动")?;
             ensure!(t.state.drivers.contains(&g.id), "此游戏使用原版实验室");
+            if action == "学习报告" {
+                return Ok(Some(drivers::report(g, db)?));
+            }
+            ensure!(!busy, "请先结束对局");
             return Ok(Some(drivers::train(g, &db.scope, action)?));
         }
         if let Some(reply) = adapter_commands::handle(s, busy)? {

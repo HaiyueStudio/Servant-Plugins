@@ -41,6 +41,15 @@ try {
             $train=& $exe --extension-test play "训练游戏 $($g.title)" 2>&1|Out-String
             if ($LASTEXITCODE -or $train -notmatch '\d+ 局对照') {throw "Training failed $train"}
             "PASS driver training $train"
+            if ([version]$play.version -ge [version]'0.48.0') {
+                $report=& $exe --extension-test play "学习报告 $($g.title)" 2>&1|Out-String
+                if ($LASTEXITCODE -or $report -notmatch 'PASS play active=false' -or
+                    $report -notmatch '尚无有效对局' -or $report -notmatch '留出 [0-9]+ 局' -or
+                    $report -notmatch '模拟训练' -or !$report.Contains($g.title)) {
+                    throw "Learning report failed $report"
+                }
+                "PASS driver report $($g.id)"
+            }
         }
         if ($g.driver -eq 'path-v1') {
             & node "$PSScriptRoot/check-turn.mjs" "$work/play/dist/capabilities/haiyue.partner"

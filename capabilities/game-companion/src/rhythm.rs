@@ -11,6 +11,13 @@ pub const PACE_MIN_TREND: i64 = 60;
 pub const SCHEMA:&str="CREATE TABLE IF NOT EXISTS play_opt(scope TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS play_share(scope TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS driver_pace(scope TEXT,driver TEXT,version TEXT,rounds INTEGER,pace INTEGER,success INTEGER,PRIMARY KEY(scope,driver,version));
+CREATE TABLE IF NOT EXISTS pace_recent(
+    scope TEXT NOT NULL,driver TEXT NOT NULL,version TEXT NOT NULL,round_no INTEGER NOT NULL,
+    won INTEGER NOT NULL,samples INTEGER NOT NULL,measured INTEGER NOT NULL,applied INTEGER,
+    PRIMARY KEY(scope,driver,version,round_no));
+CREATE TRIGGER IF NOT EXISTS forget_recent AFTER DELETE ON driver_pace BEGIN
+    DELETE FROM pace_recent WHERE scope=old.scope AND driver=old.driver AND version=old.version;
+END;
 CREATE TABLE IF NOT EXISTS pace_grant(scope TEXT PRIMARY KEY,grant_id BLOB);
 CREATE TRIGGER IF NOT EXISTS revoke_pace AFTER DELETE ON play_opt BEGIN DELETE FROM pace_grant WHERE scope=old.scope; END;
 CREATE TABLE IF NOT EXISTS play_team(scope TEXT NOT NULL,game TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(scope,game));
