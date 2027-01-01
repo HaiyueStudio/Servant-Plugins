@@ -61,6 +61,7 @@ struct Game {
     pace: Option<u64>,
     active: u64,
     total: u64,
+    escort: navigation::Escort,
     racers: [Runner; 2],
     keys: [bool; 256],
     done: bool,
@@ -76,6 +77,7 @@ impl Game {
         self.done = false;
         self.manual = false;
         self.keys = [false; 256];
+        self.escort = Default::default();
         self.racers = [Runner::new(3.), Runner::new(4.)];
         self.total = 0;
         self.active = 0;
@@ -120,7 +122,10 @@ impl Game {
     fn key(&mut self, key: usize) {
         match key {
             80 => self.paused = !self.paused,
-            113 => self.manual = !self.manual,
+            113 => {
+                self.manual = !self.manual;
+                self.escort = Default::default();
+            }
             82 => self.next(),
             78 => {
                 let seed = (self.seed + 1) % 65;
@@ -167,16 +172,8 @@ impl Game {
             let [a, b] = self.racers;
             let axis = if self.manual {
                 k[39] as i32 - k[37] as i32
-            } else if b.h > 0.
-                || b.x < a.x + self.pace.map_or(2., |x| 0.8 + (x.min(100) as f64) * 0.014)
-                || self
-                    .gaps
-                    .iter()
-                    .any(|&(edge, _)| (0.0..4.0).contains(&(edge - b.x)) && a.x > edge - 4.)
-            {
-                1
             } else {
-                0
+                self.escort.axis(&self.gaps, a, b, self.pace)
             };
             self.racers[1].drive_on(&self.gaps, &self.policy, axis, k[13], !self.manual);
             self.done =
@@ -501,6 +498,7 @@ fn main() -> Result<()> {
         pace: None,
         active: 0,
         total: 0,
+        escort: Default::default(),
         racers: [Runner::new(3.), Runner::new(4.)],
         policy: vec![0; N],
         text: String::new(),

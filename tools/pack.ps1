@@ -8,7 +8,7 @@ $pkg=Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json
 $id=$pkg.servant.id
 if ($id -cnotmatch '^[a-z0-9_-]+(\.[a-z0-9_-]+)*$' -or $pkg.version -notmatch '^\d+\.\d+\.\d+$') {throw 'Invalid package identity'}
 $play="$root/capabilities/game-companion"
-if ($env:SERVANT_PREBUILT -ne '1' -and $pkg.servant.runtime -eq 'native') {
+if ($env:SERVANT_PREBUILT -ne '1' -and $id -eq 'play') {
     & "$play/tools/build.ps1"
 }
 $files=[ordered]@{}
@@ -22,6 +22,10 @@ if ($pkg.servant.kind -eq 'avatar') {
     foreach ($f in (Get-ChildItem -LiteralPath content -Force | Sort-Object Name)) {
         if ($f.Name -cnotmatch '^(avatar\.json|[a-z0-9_.-]+\.(hya|png))$') {throw "Unexpected resource $f"}
         Add-PluginFile $f.FullName $f.Name
+    }
+} elseif ($id -eq 'tools') {
+    foreach ($f in 'dist/servant-tools.exe','dist/ServantOffice.exe','dist/ServantWindow.exe','tools/register.ps1','package.json'){
+        Add-PluginFile $f $f
     }
 } elseif ($id -eq 'play') {
     foreach ($f in 'tools/register.ps1','tools/adapters.ps1','tools/online.ps1','tools/center.ps1','tools/setup.ps1','tools/check-extension.ps1','Cargo.toml','dist/servant-play.exe',

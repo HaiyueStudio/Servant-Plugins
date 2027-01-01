@@ -28,7 +28,7 @@ export function descriptor(pkg) {
     const entry = {driver:'provider/plugin.json',arcade:(slug === 'tank-battle' ? '' : slug + '/') + 'index.html', kit:'kit.json',provider:'provider/plugin.json'};
     assert.equal(s.entry, entry[s.runtime]);
     Object.assign(base,{title:s.title,driver:s.driver});
-  } else assert.equal(s.entry,s.kind === 'avatar' ? 'avatar.json' : 'dist/servant-play.exe');
+  } else assert.equal(s.entry,s.kind === 'avatar' ? 'avatar.json' : s.id==='tools'?'dist/servant-tools.exe':'dist/servant-play.exe');
   const contract={driver:'game.session',arcade:'game.session',kit:'game.kit',provider:'game.session',native:'desktop.extension',hya:'avatar'};
   return {...base,contract:contract[s.runtime]+'/v1',requires:s.kind==='game'?[s.runtime==='driver'?'play/adapters-v2':'play/adapters-v1']:[]};
 }

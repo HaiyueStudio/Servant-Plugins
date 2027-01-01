@@ -48,7 +48,9 @@ try {
     $frozen=(Get-FileHash $active.executable).Hash
     Probe '安装游戏 dafeiyu' 'Install dafeiyu .* OK'
     Probe '陪我玩大肥鱼' 'controller' -Game
-    & python -X utf8 tools/check-grid.py $active.executable "evidence/$label"
+    $assist=@()
+    if(!$Online -and [version]($catalog.plugins|Where-Object id -eq 'game.dafeiyu').version -ge [version]'1.1.0'){$assist=@('--assist')}
+    & python -X utf8 tools/check-grid.py $active.executable "evidence/$label" @assist
     if($LASTEXITCODE){throw 'Grid learning failed'}
     & node tools/check-grid.mjs $label
     if($LASTEXITCODE){throw 'Original puzzle replay failed'}

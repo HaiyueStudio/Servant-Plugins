@@ -29,7 +29,8 @@ mod program;
 mod world;
 use policy::{Puzzle, plan, start};
 use world::World;
-const RULES: &str = "方向键 轮流操作    F2 接管    1 – 5 选关    N 下一关    R 重新开始    P 暂停";
+const RULES: &str =
+    "方向键 移动    F2 接管    H 帮一步    Z 撤销    1 – 5 选关    N 下一关    R 重开    P 暂停";
 fn manifest() -> Value {
     json!({"manifest_version":1,"id":"adapter.dafeiyu","version":env!("CARGO_PKG_VERSION"),
     "target":"x86_64-pc-windows-msvc","entry":"driver.exe","args":["--stdio"],"protocol":{"min":1,"max":1},
@@ -55,6 +56,8 @@ struct Game {
     paused: bool,
     manual: bool,
     level: usize,
+    history: std::collections::VecDeque<(policy::State, u64, u64, f64)>,
+    user_step: bool,
     board: policy::State,
     route: Vec<u8>,
     visited: usize,
@@ -76,6 +79,8 @@ impl Game {
         self.done = false;
         self.manual = false;
         self.keys = [false; 256];
+        self.history.clear();
+        self.user_step = false;
         self.board = start(self.level);
         self.moves = 0;
         self.samples = 0;
@@ -122,6 +127,12 @@ impl Game {
             policy: &self.policy,
         };
         if let Some(next) = w.step(&self.board, a) {
+            if self.history.len() >= 64 {
+                self.history.pop_front();
+            }
+            self.history
+                .push_back((self.board.clone(), self.moves, self.samples, self.total));
+            self.user_step = user;
             self.moves += 1;
             if user {
                 self.samples += 1;
@@ -140,6 +151,22 @@ impl Game {
         match k {
             80 => self.paused = !self.paused,
             113 if !self.route.is_empty() => self.manual = !self.manual,
+            90 if !self.done && !self.paused => {
+                if let Some((board, moves, samples, total)) = self.history.pop_back() {
+                    self.board = board;
+                    self.moves = moves;
+                    self.samples = samples;
+                    self.total = total;
+                    self.manual = true;
+                    self.elapsed = 0.;
+                    self.replan();
+                }
+            }
+            72 if !self.done && !self.paused && !self.route.is_empty() => {
+                self.manual = true;
+                let a = self.route.remove(0);
+                self.step(a, false)
+            }
             82 => self.next(),
             78 => {
                 self.level = (self.level + 1) % ROOMS.len();
@@ -164,7 +191,13 @@ impl Game {
         let delay = if self.moves == 0 {
             3.6
         } else {
-            1.1 - self.pace.unwrap_or(60).min(100) as f64 * 0.007
+            let local = self.total / self.samples.max(1) as f64;
+            let base = 1.1 - self.pace.unwrap_or(60).min(100) as f64 * 0.007;
+            if self.user_step {
+                (local * 1.35).clamp(base + 0.25, 2.2)
+            } else {
+                base
+            }
         };
         if !self.manual && !self.route.is_empty() && self.elapsed >= delay {
             let a = self.route.remove(0);
@@ -467,6 +500,8 @@ fn main() -> Result<()> {
         elapsed: 0.,
         keys: [false; 256],
         level: 0,
+        history: Default::default(),
+        user_step: false,
         board: vec![],
         route: vec![],
         visited: 0,

@@ -58,7 +58,15 @@ for run in range(2):
     try:
         assert '默认' in msg
         tap=controls(s)
-        tap(113)
+        if run==0 and '--assist' in sys.argv:
+            tap(72)
+            step=scene(s,'手动')
+            assert '路线 RRRRRR' in step and 'RRRRRRR' not in step,step
+            tap(90)
+            undo=scene(s,'手动')
+            assert '路线 RRRRRRR' in undo,undo
+            print('PASS one step and undo',flush=True)
+        else:tap(113)
         for key in [38,40,39]:
             tap(key)
             time.sleep(.13)

@@ -1,0 +1,11 @@
+{
+  "id": "servant.hya",
+  "version": "1.0.0",
+  "api": 1,
+  "profile": "hya1-v3-sprite-512",
+  "rates": {
+    "run": 0.88,
+    "controller": 0.94,
+    "think": 0.97
+  }
+}

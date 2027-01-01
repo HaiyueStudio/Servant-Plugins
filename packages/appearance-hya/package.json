@@ -1,0 +1,10 @@
+{
+  "name": "@servant/appearance-hya",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node build.mjs --check",
+    "build": "node build.mjs"
+  }
+}

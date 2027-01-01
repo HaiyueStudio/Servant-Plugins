@@ -1,0 +1,35 @@
+#requires -Version 7.4
+# Prepare an opt-in local preview from reviewed local builds. No changes to the normal registry.
+param([switch]$Launch,[string]$HostExe="$PSScriptRoot/../../Servant/target/release/haiyue-pet.exe")
+$ErrorActionPreference='Stop'
+$old=$env:LOCALAPPDATA
+Push-Location "$PSScriptRoot/.."
+try {
+    $work=Join-Path $old ("Servant-Preview/preview-"+[guid]::NewGuid().ToString('N').Substring(0,10))
+    [void][IO.Directory]::CreateDirectory($work)
+    $env:LOCALAPPDATA=Join-Path $work 'profile'
+    Copy-Item -LiteralPath $HostExe -Destination "$work/HaiyuePet.exe"
+    $catalog=Get-Content dist/catalog.json -Raw|ConvertFrom-Json
+    foreach($id in 'haiyue.whale','haiyue.maple','tools','play'){
+        $p=$catalog.plugins|Where-Object id -ceq $id
+        if(!$p -or $p.file -cne "$id-$($p.version).zip" -or $p.version -notmatch '^\d+\.\d+\.\d+$'){throw "Invalid catalog entry $id"}
+        $zip="$PWD/dist/$($p.file)"
+        if((Get-FileHash $zip).Hash -ne $p.sha256){throw "Digest mismatch $id"}
+        $folder=if($p.kind -eq 'avatar'){"$work/avatars"}else{$work}
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip,$folder)
+    }
+    & ./packages/appearance-hya/manage.ps1 -Action Install -AvatarRoot "$work/avatars"
+    & "$work/tools/tools/register.ps1" Install
+    & "$work/play/tools/register.ps1" Install
+    & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
+    foreach($slug in 'whale-maker','dafeiyu'){& "$work/play/tools/adapters.ps1" Install $slug}
+    $result=& "$work/HaiyuePet.exe" --extension-test tools '帮助' 2>&1|Out-String
+    if($LASTEXITCODE -or $result -notmatch '表格'){throw "Extension unavailable $result"}
+    Copy-Item -LiteralPath tools/run-preview.ps1 -Destination "$work/Start.ps1"
+    & ./tools/shortcuts.ps1 -Preview $work
+    "Preview $work/Start.ps1"
+    if($Launch){& "$work/Start.ps1"}
+}finally{
+    $env:LOCALAPPDATA=$old
+    Pop-Location
+}

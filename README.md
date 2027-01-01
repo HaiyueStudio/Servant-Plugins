@@ -11,6 +11,10 @@
 | [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、三个独立原生驱动（潮汐救援、谷外之光、鲸屿制造）、11 个开发套件和 1 个提供方 |
 | [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议及 game.session 测试客户端 |
 
+## P08 本地开发预览
+
+[桌面工具、项目消息桥与形象插件指南](P08.md) · [本轮进展](P08-progress.md)
+
 ## P07 游戏探索与协作学习
 
 [开发、使用和验收指南](P07.md) · 大肥鱼 1.0.0、鲸屿制造 1.1.0 和陪玩基础包 0.46.0。运行 npm run workbench 后可生成候选或逐帧调试。当前共有 32 个游戏包，其中 4 个使用独立驱动。

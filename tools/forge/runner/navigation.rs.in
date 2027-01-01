@@ -102,3 +102,85 @@ fn generated_courses() {
         assert_eq!(trace(seed).unwrap()["solved"], true, "seed {seed}");
     }
 }
+
+// Keep a run-up in reserve until the player commits to a crossing.
+#[derive(Default)]
+pub struct Escort {
+    moving: bool,
+    commit_until: f64,
+    recent: f64,
+    steps: usize,
+}
+impl Escort {
+    pub fn axis(&mut self, gaps: &Course, a: Runner, b: Runner, prior: Option<u64>) -> i32 {
+        self.steps += 1;
+        let intent = (a.vx.abs() / SPEED).min(1.);
+        let trend = self.recent;
+        self.recent = trend + (intent - trend) * 0.025;
+        let weight = (self.steps as f64 / (HZ * 2.)).min(1.) * 0.5;
+        let pace =
+            (prior.unwrap_or(85).min(100) as f64 / 100.) * (1. - weight) + weight * self.recent;
+        let lead = 0.6 + 1.45 * pace;
+        if b.h > 0. || b.x < self.commit_until {
+            return 1;
+        }
+        let mut target = a.x + lead;
+        if let Some(&(edge, width)) = gaps.iter().find(|(edge, _)| *edge > b.x) {
+            if a.x > edge - 2.1 && b.x >= edge - 4.5 {
+                self.commit_until = edge + width + 0.2;
+                return 1;
+            }
+            target = target.min(edge - 2.0);
+        }
+        if a.x >= GOAL - 2.0 {
+            return 1;
+        }
+        let distance = target - b.x;
+        if self.moving {
+            self.moving = distance > 0.12
+        } else {
+            self.moving = distance > 0.6
+        }
+        self.moving as i32
+    }
+}
+#[test]
+fn waits_then_finishes_after_player_hesitates() {
+    for seed in 1..=64 {
+        let gaps = course(seed);
+        let (p, _) = solve(gaps).unwrap();
+        for pace in [0, 50, 100] {
+            let mut leader = Runner::new(3.);
+            let mut partner = Runner::new(4.);
+            let mut escort = Escort::default();
+            let mut pauses = 0;
+            let mut wait = 0;
+            for _ in 0..2400 {
+                if pauses < N && leader.x >= gaps[pauses].0 - 3.4 && wait == 0 {
+                    wait = 120;
+                    pauses += 1;
+                }
+                if wait > 0 {
+                    wait -= 1;
+                    if wait == 0 {
+                        assert_eq!(partner.jumps, pauses as i32 - 1, "early jump {seed}")
+                    }
+                    leader.drive_on(&gaps, &p, 0, false, false);
+                } else {
+                    leader.drive_on(&gaps, &p, 1, false, true);
+                }
+                let axis = escort.axis(&gaps, leader, partner, Some(pace));
+                partner.drive_on(&gaps, &p, axis, false, true);
+                if leader.arrived && partner.arrived {
+                    break;
+                }
+            }
+            assert!(
+                leader.arrived && partner.arrived && pauses == N,
+                "{seed} {pace} {} {}",
+                leader.x,
+                partner.x
+            );
+        }
+    }
+}
