@@ -1,0 +1,69 @@
+# 本地工具调用 · v1
+
+适用于 Windows x64、工具箱 0.5.0 和 @servant/plugin-sdk 1.1.0。宿主负责确认用户意图、选定角色与项目、固定受信任程序路径及摘要，再给一次会话分配所需工具。普通聊天、收到的项目消息和工具结果不能直接成为执行授权。
+
+## Node 调用
+
+下面的例子仅允许生成待办表。安装记录中的 executable 和 sha256 应由受信任的安装流程核验，不能从模型或待执行文件的自报信息取得。SDK 校验可执行文件后启动本地进程。这个校验不能抵御有同等系统权限的本机进程替换文件，仍需使用可信安装目录。
+
+~~~js
+import {withToolbox} from '@servant/plugin-sdk/tools';
+
+export async function makeChecklist(installation, scope, markdown) {
+  return withToolbox({
+    executable: installation.executable,
+    sha256: installation.sha256,
+    scope,
+    allow: ['flow.checklist']
+  }, async ({tools, call}) => {
+    const result = await call('flow.checklist', {
+      title: '本周事项',
+      body: markdown
+    });
+    return result.data; // path, bytes, format, count
+  });
+}
+~~~
+
+- tools 是本次会话可见的描述副本。更改它不会扩大授权。call 接受工具标识、参数对象和可选的 {signal}，返回 {message,data}。发生错误会抛出带 code 的 ToolError。已取消的信号在执行前调用 throwIfAborted。
+- 同一会话一次只执行一个任务，请依次 await。回调结束后释放连接。某些工具可能已经写文件或操作窗口，断连或超时后应先核对实际结果，避免自动重试。
+- SDK 的 allow 是受信任调用方主动收窄的范围。它不会阻止另一个本机应用启动自己的进程。访问已有文件或窗口仍需用户通过可视化程序签发一次性授权码。限定范围的授权与该次签发的操作、档案和项目绑定。禁止记录或转发授权码。
+
+## JSONL 传输
+
+运行 servant-tools.exe --tool-api。标准输入和输出均为 UTF-8，一行一个 JSON 对象，每个请求对应一个响应。请求含换行最多 65536 字节。缺换行或超长会返回 bad_frame 并断开。先发送 list 查询所有工具。open 仅允许成功一次，之后 list 只返回获准的子集。下例假设首个成功启动的任务号为 1。
+
+~~~jsonl
+{"v":1,"op":"list"}
+{"v":1,"op":"open","scope":"whale/studio","allow":["text.tasks","office.weekly"]}
+{"v":1,"op":"call","tool":"text.tasks","input":{"text":"- [ ] 校对\n- [x] 已归档"}}
+{"v":1,"op":"poll","job":1}
+~~~
+
+call 返回 state 为 started 以及本次连接内的 job。按任务编号轮询，收到 finished 后读取结果。建议间隔 30–100 毫秒。完成结果只能取一次。任务未取回时再次提交会返回 busy。通用错误包含 ok 为 false 和 error.code、error.message，任务失败还会带 job、tool 和 finished。输入字段严格匹配，不能指定目录、可执行程序、额外权限或覆盖当前 scope。
+
+发送 {"v":1,"op":"cancel","job":1} 后也要处理最终响应。若任务已完成，cancel 可直接返回 finished。否则按目录中的 cancel 模式处理。
+
+| 模式 | 执行中的行为 |
+|---|---|
+| abort | 请求终止文本处理或控件查看，已完成时仍可能返回结果 |
+| stop_and_save | 录屏提前结束并保存已录帧，尚未采到画面时可能不生成文件 |
+| none | 执行后不可撤销，返回 not_cancellable 时继续 poll |
+
+关掉标准输入会释放本次会话。正常关闭时会请求停止录像，进程意外退出时录像助手会检查发起进程并放弃未完成输出。普通执行限制 7 秒，待办表的两个阶段各 7 秒，录屏 35 秒。取消和超时不退还已使用的凭证。
+
+## 操作与输入
+
+| ID | input | 返回信息 |
+|---|---|---|
+| text.count、text.unique、text.tasks、text.tidy | text | data.text、summary、count、lines、han、words、characters |
+| flow.checklist | title、body | 用文本助手与 Office 生成 XLSX，附带 count |
+| office.document、office.sheet、office.budget | title、body | 新建的 DOCX 或 XLSX |
+| office.weekly、office.minutes | title、sections | 三段非空文本组成的数组，生成 DOCX |
+| office.revise | ticket | 已授权的修改副本，原件保留 |
+| window.capture、window.record | ticket | 截图 PNG 或无声 AVI |
+| window.inspect、window.invoke、window.fill、window.form | ticket | message 返回控件信息或执行摘要，data 为空 |
+
+文件结果使用 data.path、data.format 和 data.bytes。文本和待办表输入上限为 16000 个 UTF-8 字节，Office 新建操作最多 48000 字节，标题与分隔符计入上限。空白输入、超长标题和无效表格仍受工具本身的语义校验。窗口与编辑操作要求 32 位十六进制授权码，参数在签发时已经确定。作用域由宿主提供，最多 512 个 UTF-8 字节。此接口没有项目管理、监听、消息发送或任意程序启动能力。
+
+在 Servant-Plugins 根目录运行 npm run check:tool-api 可复现本地样例。窗口录制和撤销另由 capabilities/toolbox/tools/check.ps1 -Readers 使用自建窗口验证。

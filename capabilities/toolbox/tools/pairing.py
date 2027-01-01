@@ -141,7 +141,7 @@ def verify_upgrade():
     control("revoke",id=grant["id"],scope=scope,name="legacy")
     updated.tool("servant_send",True,text="revoked")
     old.tool("servant_send",True,text="revoked")
-    print("PASS actual 0.3.0 grant and queued plaintext consumed on 0.4.0, new protected messages, revocation")
+    print(f"PASS actual 0.3.0 grant and queued plaintext consumed on {version}, new protected messages, revocation")
 
 
 def verify():

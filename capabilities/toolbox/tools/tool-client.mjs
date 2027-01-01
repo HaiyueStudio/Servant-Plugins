@@ -1,0 +1,29 @@
+// Only the isolated test installation provides its own reference digest.
+import {withToolbox} from '@servant/plugin-sdk/tools';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+
+const executable=process.argv[2];
+const sha256=createHash('sha256').update(readFileSync(executable)).digest('hex');
+const config={executable,sha256,scope:'maple/sdk',allow:['text.unique','text.tasks','office.document']};
+await assert.rejects(withToolbox({...config,sha256:'0'.repeat(64)},()=>{}), {code:'integrity'});
+let stale;
+const output=await withToolbox(config, async ({tools,call})=>{
+  assert.deepEqual(tools.map(t=>t.id).sort(),[...config.allow].sort());
+  stale=call;
+  tools.push({id:'window.invoke'});
+  await assert.rejects(call('window.invoke',{ticket:'fake'}),{code:'forbidden'});
+  await assert.rejects(call('text.tasks',{text:'not sent'},{signal:AbortSignal.abort()}),{name:'AbortError'});
+  await assert.rejects(call('text.tasks',{text:'x'.repeat(65536)}), {code:'size'});
+  const job=call('text.tasks',{text:'- [ ] 复查预算\n- [x] 完成排版\n- [ ] 复查预算'});
+  await assert.rejects(call('text.unique',{text:'overlap'}),{code:'busy'});
+  const tasks=await job;
+  const lines=await call('text.unique',{text:tasks.data.text});
+  assert.equal(lines.data.text,'- [ ] 复查预算');
+  return call('office.document',{title:'工作清单',body:lines.data.text});
+});
+assert.equal(output.data.format,'docx');
+assert.equal(output.data.bytes,readFileSync(output.data.path).length);
+await assert.rejects(stale('text.tasks',{text:'stale'}),{code:'closed'});
+console.log('PASS Node SDK integrity, scoped discovery, abort, busy, result chaining and disposal');

@@ -59,7 +59,7 @@ internal static partial class App {
         });
     }
     static string Perform(string op,string arg,string scope){
-        if(op=="revise")return ApplyRevision(RedeemOnce<Revision>(arg),scope);
+        if(op=="revise")return ApplyRevision(RedeemOnce<Revision>(arg,scope),scope);
         var pieces=arg.Split(new[]{'|','｜'},2);
         if(pieces.Length!=2)throw new InvalidDataException("请用 标题 | 内容");
         var draft=Prepare(op,pieces[0],pieces[1]);

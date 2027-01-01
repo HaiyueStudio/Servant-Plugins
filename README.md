@@ -4,12 +4,14 @@
 
 | 工作区 | 插件 ID | 内容 |
 | --- | --- | --- |
+| [@servant/toolbox](capabilities/toolbox) | tools | 独立桌面工具、无界面调用和项目消息桥 |
+| [@servant/appearance-hya](packages/appearance-hya) | servant.hya | HYA 形象父插件、素材包安装和回退 |
 | [@servant/game-companion](capabilities/game-companion) | play | Windows 陪玩扩展、共用运行时、策略研究和学习 |
 | [@servant/avatar-whale](avatars/whale) | haiyue.whale | 小鲸 |
 | [@servant/avatar-maple](avatars/maple) | haiyue.maple | 小枫 |
 | [@servant/avatar-swordsman](avatars/swordsman) | haiyue.swordsman | 凛 |
-| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、三个独立原生驱动（潮汐救援、谷外之光、鲸屿制造）、11 个开发套件和 1 个提供方 |
-| [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议及 game.session 测试客户端 |
+| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、四个独立原生驱动（潮汐救援、谷外之光、鲸屿制造、大肥鱼）、11 个开发套件和 1 个提供方 |
+| [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议、[工具调用客户端](packages/plugin-sdk/TOOLS.md) 和 game.session 测试客户端 |
 
 ## P08 本地开发预览
 

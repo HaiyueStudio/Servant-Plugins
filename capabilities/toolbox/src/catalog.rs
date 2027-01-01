@@ -1,0 +1,333 @@
+//! The desktop command parser and the JSONL API share one static allowlist.
+//! Identifiers never become executable paths, arguments to a shell or URLs.
+use anyhow::{Result, bail, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Text,
+    Ticket,
+    Draft,
+    Sections,
+}
+
+pub struct Tool {
+    pub app: &'static str,
+    pub op: &'static str,
+    names: &'static [&'static str],
+    shape: Shape,
+    summary: &'static str,
+    effect: &'static str,
+}
+macro_rules! tool {
+    ($app:literal, $op:literal, $names:expr, $shape:ident, $effect:literal, $summary:literal) => {
+        Tool {
+            app: $app,
+            op: $op,
+            names: &$names,
+            shape: Shape::$shape,
+            effect: $effect,
+            summary: $summary,
+        }
+    };
+}
+pub const TOOLS: &[Tool] = &[
+    tool!(
+        "Flow",
+        "checklist",
+        ["待办表"],
+        Draft,
+        "create",
+        "从 Markdown 提取未完成项，按原顺序去重并生成 Excel"
+    ),
+    tool!(
+        "Text",
+        "count",
+        ["字数统计", "统计字数"],
+        Text,
+        "memory",
+        "统计字符、汉字和英文词"
+    ),
+    tool!(
+        "Text",
+        "unique",
+        ["逐行去重", "文本去重"],
+        Text,
+        "memory",
+        "保序去重，忽略空行和行首尾空白"
+    ),
+    tool!(
+        "Text",
+        "tasks",
+        ["提取待办"],
+        Text,
+        "memory",
+        "提取 Markdown 未勾选项，跳过围栏代码块"
+    ),
+    tool!(
+        "Text",
+        "tidy",
+        ["整理空格"],
+        Text,
+        "memory",
+        "合并连续空格和空行，不适合代码"
+    ),
+    tool!(
+        "Office",
+        "document",
+        ["文档", "写文档"],
+        Draft,
+        "create",
+        "从文本与基础 Markdown 生成 Word"
+    ),
+    tool!(
+        "Office",
+        "sheet",
+        ["表格", "做表格"],
+        Draft,
+        "create",
+        "从 CSV 或 TSV 生成 Excel"
+    ),
+    tool!(
+        "Office",
+        "budget",
+        ["预算", "预算表"],
+        Draft,
+        "create",
+        "按项目、数量、单价生成预算表"
+    ),
+    tool!(
+        "Office",
+        "weekly",
+        ["周报"],
+        Sections,
+        "create",
+        "按进展、计划、风险生成周报"
+    ),
+    tool!(
+        "Office",
+        "minutes",
+        ["会议纪要"],
+        Sections,
+        "create",
+        "按决议、行动项、待确认事项生成纪要"
+    ),
+    tool!(
+        "Office",
+        "revise",
+        ["编辑副本"],
+        Ticket,
+        "copy",
+        "按桌面应用授权的变更生成副本"
+    ),
+    tool!(
+        "Window",
+        "capture",
+        ["截图"],
+        Ticket,
+        "capture",
+        "保存选定窗口或指定区域的 PNG"
+    ),
+    tool!(
+        "Window",
+        "record",
+        ["录屏"],
+        Ticket,
+        "capture",
+        "录制选定窗口或指定区域的 AVI"
+    ),
+    tool!(
+        "Window",
+        "inspect",
+        ["查看控件"],
+        Ticket,
+        "read",
+        "读取授权窗口内的可用控件名称"
+    ),
+    tool!(
+        "Window",
+        "invoke",
+        ["点击"],
+        Ticket,
+        "interact",
+        "调用指定按钮"
+    ),
+    tool!(
+        "Window",
+        "fill",
+        ["填写"],
+        Ticket,
+        "interact",
+        "写入一个获准的输入框"
+    ),
+    tool!(
+        "Window",
+        "form",
+        ["填表"],
+        Ticket,
+        "interact",
+        "写入一组获准的输入框"
+    ),
+];
+
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Input {
+    Text {
+        text: String,
+    },
+    Ticket {
+        ticket: String,
+    },
+    Draft {
+        title: String,
+        body: String,
+    },
+    Sections {
+        title: String,
+        sections: [String; 3],
+    },
+}
+fn title_ok(s: &str) -> bool {
+    !s.trim().is_empty()
+        && s.encode_utf16().count() <= 128
+        && !s.contains(['|', '｜'])
+        && !s.chars().any(char::is_control)
+}
+impl Tool {
+    pub fn id(&self) -> String {
+        format!("{}.{}", self.app.to_ascii_lowercase(), self.op)
+    }
+    pub fn cancel_mode(&self) -> &'static str {
+        match self.op {
+            "record" => "stop_and_save",
+            "inspect" => "abort",
+            _ if self.shape == Shape::Text => "abort",
+            _ => "none",
+        }
+    }
+    pub fn timeout_ms(&self) -> u64 {
+        match self.op {
+            "record" => 35000,
+            "checklist" => 14000,
+            _ => 7000,
+        }
+    }
+    fn limit(&self) -> usize {
+        match self.shape {
+            _ if self.app == "Flow" => 16000,
+            Shape::Text => 16000,
+            Shape::Ticket => 32,
+            _ => 48000,
+        }
+    }
+    pub fn describe(&self) -> Value {
+        let string = json!({"type":"string","minLength":1});
+        let title = json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[^|｜\\u0000-\\u001F]+$"});
+        let props = match self.shape {
+            Shape::Text => json!({"text":string}),
+            Shape::Ticket => json!({"ticket":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"}}),
+            Shape::Draft => json!({"title":title,"body":string}),
+            Shape::Sections => {
+                json!({"title":title,"sections":{"type":"array","minItems":3,"maxItems":3,
+                "items":{"type":"string","minLength":1,"pattern":"^[^|｜]+$"}}})
+            }
+        };
+        let required = props.as_object().unwrap().keys().collect::<Vec<_>>();
+        json!({"id":self.id(),"command":self.names[0],"description":self.summary,
+            "effect":self.effect,"oneUseTicket":self.shape==Shape::Ticket,"maxArgumentBytes":self.limit(),
+            "timeoutMs":self.timeout_ms(),"cancel":self.cancel_mode(),
+            "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}})
+    }
+    pub fn argument(&self, input: Input) -> Result<String> {
+        let arg = match (self.shape, input) {
+            (Shape::Text, Input::Text { text }) => text,
+            (Shape::Ticket, Input::Ticket { ticket }) => {
+                ensure!(
+                    ticket.len() == 32 && ticket.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "授权格式错误"
+                );
+                ticket
+            }
+            (Shape::Draft, Input::Draft { title, body }) => {
+                ensure!(
+                    title_ok(&title) && !body.trim().is_empty(),
+                    "需要有效标题和正文"
+                );
+                format!("{title}|{body}")
+            }
+            (Shape::Sections, Input::Sections { title, sections }) => {
+                ensure!(
+                    title_ok(&title)
+                        && sections
+                            .iter()
+                            .all(|s| !s.trim().is_empty() && !s.contains(['|', '｜'])),
+                    "标题或分段无效"
+                );
+                format!("{title}|{}", sections.join("|"))
+            }
+            _ => bail!("输入与工具不匹配"),
+        };
+        ensure!(
+            !arg.trim().is_empty() && arg.len() <= self.limit() && !arg.contains('\0'),
+            "输入为空、过长或含有空字符"
+        );
+        Ok(arg)
+    }
+}
+pub fn by_id(id: &str) -> Option<&'static Tool> {
+    TOOLS.iter().find(|t| t.id() == id)
+}
+pub fn inventory() -> Value {
+    json!({"v":1,"tools":TOOLS.iter().map(Tool::describe).collect::<Vec<_>>()})
+}
+pub fn parse(text: &str) -> Result<(&'static Tool, &str)> {
+    let Some((name, args)) = text.trim_start().split_once(char::is_whitespace) else {
+        bail!("需要操作和参数")
+    };
+    let Some(tool) = TOOLS.iter().find(|t| t.names.contains(&name)) else {
+        bail!("未注册的工具")
+    };
+    let arg = match tool.shape {
+        Shape::Text => args,
+        _ if matches!(tool.op, "sheet" | "budget") => args.trim_matches([' ', '\r', '\n']),
+        _ => args.trim(),
+    };
+    if tool.shape == Shape::Ticket {
+        ensure!(
+            arg.len() == 32 && arg.bytes().all(|b| b.is_ascii_hexdigit()),
+            "请从桌面工具复制授权指令。"
+        );
+    }
+    ensure!(
+        !arg.trim().is_empty() && arg.len() <= tool.limit() && !arg.contains('\0'),
+        "参数为空或超过限制"
+    );
+    Ok((tool, arg))
+}
+
+#[test]
+fn registration_is_unambiguous() {
+    let mut ids = std::collections::HashSet::new();
+    let mut labels = std::collections::HashSet::new();
+    for tool in TOOLS {
+        assert!(ids.insert(tool.id()));
+        for name in tool.names {
+            assert!(labels.insert(name));
+        }
+        assert_eq!(by_id(&tool.id()).unwrap().op, tool.op);
+        assert_eq!(
+            tool.describe()["inputSchema"]["additionalProperties"],
+            false
+        );
+    }
+    assert!(
+        by_id("text.count")
+            .unwrap()
+            .argument(Input::Text {
+                text: "文".repeat(5400)
+            })
+            .is_err()
+    );
+}

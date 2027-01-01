@@ -8,9 +8,9 @@ use windows_sys::Win32::{
     System::Threading::{CreateEventW, SetEvent},
 };
 
-struct Stop(HANDLE);
+pub(crate) struct Stop(HANDLE);
 impl Stop {
-    fn new(code: &str) -> Result<Self> {
+    pub(crate) fn new(code: &str) -> Result<Self> {
         ensure!(
             code.len() == 32 && code.bytes().all(|c| c.is_ascii_hexdigit()),
             "请使用窗口助手签发的录屏指令"
@@ -24,7 +24,7 @@ impl Stop {
         ensure!(!handle.is_null(), "无法建立停止信号");
         Ok(Self(handle))
     }
-    fn signal(&self) {
+    pub(crate) fn signal(&self) {
         unsafe {
             SetEvent(self.0);
         }
@@ -57,13 +57,20 @@ impl Drop for Recording {
 #[derive(Default)]
 pub struct Tasks(Option<Recording>);
 impl Tasks {
-    pub fn start(&mut self, scope: &str, code: &str) -> Result<Value> {
+    pub fn start(
+        &mut self,
+        tool: &'static crate::catalog::Tool,
+        scope: &str,
+        code: &str,
+    ) -> Result<Value> {
         ensure!(self.0.is_none(), "已有录像，请先停止");
         let stop = Stop::new(code)?;
-        let input = json!({"v":1,"op":"record","arg":code,"scope":scope});
+        let (actor, ticket) = (scope.to_owned(), code.to_owned());
         let worker = std::thread::Builder::new()
             .name("record".into())
-            .spawn(move || super::invoke("Window", &input))?;
+            .spawn(move || {
+                crate::runner::execute(tool, &actor, &ticket, None).map(|v| v.message)
+            })?;
         self.0 = Some(Recording {
             scope: scope.into(),
             start: Instant::now(),

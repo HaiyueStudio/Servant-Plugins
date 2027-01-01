@@ -20,7 +20,20 @@ internal static partial class App {
     static string Grants { get{return Path.Combine(Home,"once");} }
     // Separate grants for each operation family. Existing 0.2 window tickets remain valid.
     static byte[] Purpose<T>(){return typeof(T).Name=="Ticket"?null:Utf8.GetBytes("Servant."+typeof(T).Name+".1");}
-    static string IssueOnce<T>(T target){
+    static TextBox ScopeField(Form f,int y){
+        Place(f,new Label(),24,y+4,134,28,"限定桌宠范围");
+        var field=Place(f,new TextBox{AccessibleName="限定桌宠范围",MaxLength=1024},164,y,430,30,"");
+        Place(f,new Label(),24,y+37,574,44,"可粘贴 /tools 当前范围 的完整结果。留空时任何持码的档案都可用。");
+        return field;
+    }
+    static byte[] BoundPurpose<T>(string scope,string token){
+        if(String.IsNullOrWhiteSpace(scope)||scope.Any(Char.IsControl)||Utf8.GetByteCount(scope)>512)
+            throw new InvalidDataException("请填写完整的桌宠范围，或留空。");
+        using(var h=SHA256.Create())return h.ComputeHash(Utf8.GetBytes(
+            "Servant.once.2\0"+typeof(T).Name+"\0"+token.ToUpperInvariant()+"\0"+scope));
+    }
+    static string IssueOnce<T>(T target){return IssueScoped(target,"");}
+    static string IssueScoped<T>(T target,string scope){
         Directory.CreateDirectory(Grants);
         foreach(string file in Directory.EnumerateFiles(Grants,"*.once").Take(300)){
             try{if(File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddMinutes(-3))File.Delete(file);}catch(IOException){}
@@ -28,7 +41,10 @@ internal static partial class App {
         byte[] nonce=new byte[16];
         using(var rng=RandomNumberGenerator.Create())rng.GetBytes(nonce);
         string token=BitConverter.ToString(nonce).Replace("-","");
-        var bytes=ProtectedData.Protect(Utf8.GetBytes(Json.Serialize(target)),Purpose<T>(),DataProtectionScope.CurrentUser);
+        bool bound=!String.IsNullOrEmpty(scope);
+        var entropy=bound?BoundPurpose<T>(scope,token):Purpose<T>();
+        var bytes=ProtectedData.Protect(Utf8.GetBytes(Json.Serialize(target)),entropy,DataProtectionScope.CurrentUser);
+        if(bound)bytes=new byte[]{83,84,71,2}.Concat(bytes).ToArray();
         if(bytes.Length>65536)throw new InvalidDataException("授权信息过长。");
         using(var f=new FileStream(Path.Combine(Grants,token+".once"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
             f.Write(bytes,0,bytes.Length);
@@ -40,7 +56,7 @@ internal static partial class App {
         if(!File.Exists(file))return false;
         try{File.Delete(file);return true;}catch(IOException){return false;}
     }
-    static T RedeemOnce<T>(string arg){
+    static T RedeemOnce<T>(string arg,string scope){
         if(String.IsNullOrEmpty(arg)||arg.Length!=32||!arg.All(Uri.IsHexDigit))
             throw new InvalidDataException("请从桌面工具复制授权指令。");
         string path=Path.Combine(Grants,arg+".once");
@@ -48,9 +64,16 @@ internal static partial class App {
         using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None,4096,FileOptions.DeleteOnClose)){
             if(f.Length>65536)throw new InvalidDataException();
             byte[] data=new BinaryReader(f).ReadBytes((int)f.Length);
-            return Json.Deserialize<T>(Utf8.GetString(ProtectedData.Unprotect(data,Purpose<T>(),DataProtectionScope.CurrentUser)));
+            bool bound=data.Length>=4&&data[0]==83&&data[1]==84&&data[2]==71&&data[3]==2;
+            var entropy=bound?BoundPurpose<T>(scope,arg):Purpose<T>();
+            try{
+                byte[] plain=ProtectedData.Unprotect(bound?data.Skip(4).ToArray():data,entropy,DataProtectionScope.CurrentUser);
+                return Json.Deserialize<T>(Utf8.GetString(plain));
+            }catch(CryptographicException){throw new InvalidDataException("授权范围不匹配或授权已损坏，请重新签发。");}
         }
     }
+    // Set only by local handlers. No command may supply a destination path.
+    static object ReplyData;
     static string Save(string scope, string extension, Action<Stream> write) {
         string directory=Path.Combine(Home,"output",ScopeKey(scope));
         Directory.CreateDirectory(directory);
@@ -59,6 +82,7 @@ internal static partial class App {
         try{
             using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))write(stream);
             File.Move(tmp,dest);
+            ReplyData=new {path=dest,format=extension.TrimStart('.'),bytes=new FileInfo(dest).Length};
             return dest;
         } finally {if(File.Exists(tmp))File.Delete(tmp);}
     }
@@ -76,7 +100,8 @@ internal static partial class App {
         return Place(f,new Button{FlatStyle=FlatStyle.Flat,ForeColor=Color.White,BackColor=Color.FromArgb(13,113,101)},x,y,width,39,name);
     }
     static void Respond(bool ok,string msg) {
-        var data=Utf8.GetBytes(Json.Serialize(new {ok=ok,message=msg})+"\n");
+        var writer=new JavaScriptSerializer {MaxJsonLength=131072,RecursionLimit=8};
+        var data=Utf8.GetBytes(writer.Serialize(new {ok=ok,message=msg,data=ok?ReplyData:null})+"\n");
         try{using(var s=Console.OpenStandardOutput())s.Write(data,0,data.Length);}
         catch(IOException){} // The caller may already have ended the session.
     }

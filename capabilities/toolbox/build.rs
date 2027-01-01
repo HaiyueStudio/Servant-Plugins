@@ -6,7 +6,7 @@ fn main() {
         PathBuf::from(env::var("SystemRoot").unwrap()).join("Microsoft.NET/Framework64/v4.0.30319");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=apps");
-    for name in ["Office", "Window", "Projects"] {
+    for name in ["Office", "Window", "Projects", "Text"] {
         let file = out.join(format!("Servant{name}.exe"));
         let extra: &[&str] = match name {
             "Window" => &["apps\\Movie.cs", "apps\\FormFill.cs", "apps\\Region.cs"],

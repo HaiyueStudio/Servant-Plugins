@@ -55,6 +55,8 @@ try{
         & python -X utf8 tools/readers.py $dir
         if($LASTEXITCODE){throw 'Artifact reader failure'}
     }
+    & python -X utf8 tools/tool_api.py --window $work
+    if($LASTEXITCODE){throw 'Scoped window API regression'}
     & python -X utf8 tools/recording.py $work
     if($LASTEXITCODE){throw 'Recorder regression'}
     [IO.File]::WriteAllText("$work/desktop","yes")

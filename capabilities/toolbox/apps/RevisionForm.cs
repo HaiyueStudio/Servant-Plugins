@@ -6,7 +6,8 @@ using System.Windows.Forms;
 
 internal static partial class App {
     static Form RevisionForm(){
-        var f=Panel("编辑已有文件的副本",583);
+        var f=Panel("编辑已有文件的副本",645);
+        var binding=ScopeField(f,561);
         var pick=ButtonAt(f,"选择文件",24,64,118);
         var source=Place(f,new TextBox{ReadOnly=true,AccessibleName="原文件"},154,69,440,30,"");
         var operation=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,119,186,30,"");
@@ -17,11 +18,11 @@ internal static partial class App {
         var grant=ButtonAt(f,"授权给桌宠",196,347,154);
         var revoke=ButtonAt(f,"撤销授权",366,347,135);
         var result=Place(f,new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,AccessibleName="操作结果"},24,406,570,79,"");
-        Place(f,new Label(),24,499,570,75,"授权仅限本次文件与填写的修改，2 分钟内有效。原件有变动会中止。只处理信任的文件，副本可能保留原文档的元数据和旧内容。");
+        Place(f,new Label(),24,495,570,63,"授权仅限本次文件与填写的修改，2 分钟内有效。原件有变动会中止。只处理信任的文件，副本可能保留原文档的元数据和旧内容。");
         bool sheet=false,busy=false;
         string last=null;
         Action ready=()=>{
-            pick.Enabled=!busy;
+            pick.Enabled=binding.Enabled=!busy;
             bool selected=!busy&&operation.SelectedIndex>=0;
             operation.Enabled=value.Enabled=save.Enabled=grant.Enabled=selected;
             find.Enabled=selected&&(sheet||operation.SelectedIndex==0);
@@ -61,7 +62,7 @@ internal static partial class App {
             try{
                 var plan=await Task.Run(()=>Review(path,action,lookup,replacement));
                 if(button==grant){
-                    string code=IssueOnce(plan);
+                    string code=IssueScoped(plan,binding.Text);
                     Revoke(last);last=code;
                     result.Text="/tools 编辑副本 "+code;
                 }else result.Text=await Task.Run(()=>ApplyRevision(plan,"desktop"));

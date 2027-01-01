@@ -64,18 +64,18 @@ internal static partial class App {
     internal static string Issue(IntPtr h,string op,string args){
         return Issue(Target(h),op,args);
     }
-    internal static string Issue(Ticket target,string op,string args){
+    internal static string Issue(Ticket target,string op,string args,string scope=""){
         target=target.Copy();
         if(op!="record"&&op!="capture")target.Area=null;
         target.Until=DateTime.UtcNow.AddMinutes(2).Ticks;
         target.Check();
         target.Op=op;target.Args=args.Trim();
-        return IssueOnce(target);
+        return IssueScoped(target,scope);
     }
     static string Perform(string op,string arg,string scope){
         DpiAware();
         if(!actions.Contains(op)||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
-        Ticket t=RedeemOnce<Ticket>(arg);
+        Ticket t=RedeemOnce<Ticket>(arg,scope);
         if(t.Op!=op)throw new InvalidOperationException("授权动作不符。");
         if(t.Op=="record"){
             using(var stop=EventWaitHandle.OpenExisting(EventName(arg)))
@@ -215,7 +215,8 @@ internal static partial class App {
     }
     static Form Desktop(){return WindowForm(ListTargets);}
     internal static Form WindowForm(Func<IntPtr,IEnumerable<Ticket>> choices){
-        var f=Panel("窗口助手",568);
+        var f=Panel("窗口助手",617);
+        var binding=ScopeField(f,532);
         var windows=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,66,456,31,"");
         var refresh=ButtonAt(f,"刷新",494,61,100);
         refresh.Click+=(o,e)=>{
@@ -239,7 +240,7 @@ internal static partial class App {
             help.Text=new[]{"仅保存所选窗口，不捕获整个桌面。","时长 1–30 秒，每秒 4–15 帧。录制时可停止，保留已录画面。","读取按钮和输入框名称，不读取内容。","请输入唯一的按钮名。请检查点击的后果。","输入 控件名 | 内容，将替换该输入框已有文本。","输入 姓名 | 小鲸；城市 | 杭州。最多 6 项，逐项核对，不提交。"}[ops.SelectedIndex];
         };
         var result=Place(f,new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical},24,377,570,113,"");
-        Place(f,new Label(),24,503,575,52,"授权指令仅可执行一次，2 分钟后失效。桌宠录制时可输入 /tools 停止录屏。");
+        Place(f,new Label(),24,498,575,33,"指令仅可使用一次，2 分钟后失效。录制时可输入 /tools 停止录屏。");
         var run=ButtonAt(f,"直接执行",24,272,152);
         var authorize=ButtonAt(f,"授权给桌宠",192,272,152);
         var status=Place(f,new Label(),24,328,570,38,"尚未运行");
@@ -310,13 +311,13 @@ internal static partial class App {
                         if(changes.Count>1&&args.Length>600)throw new InvalidDataException("多项填写请将总长度限制在 600 字以内，以便核对。");
                     }
                     if(ops.SelectedIndex>=3&&MessageBox.Show(f,"目标窗口 "+t.Name+"\n"+ops.Text+" "+args,"确认本次动作",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
-                    string code=Issue(t,op,args);
+                    string code=Issue(t,op,args,b==authorize?binding.Text:"");
                     if(b==authorize){
                         Revoke(lastCode);
                         lastCode=code;
                         revoke.Enabled=true;
                         result.Text="/tools "+ops.Text+" "+code;
-                        status.Text="请复制指令给桌宠。仅授权所选窗口与当前参数。";
+                        status.Text=binding.Text.Length>0?"已限定桌宠范围，请复制指令给对应档案。":"未限定档案，请仅复制给可信桌宠。";
                     }else{
                         running=true;syncArea();
                         foreach(var c in new Control[]{run,authorize,ops,refresh,windows,duration,fps,details})c.Enabled=false;

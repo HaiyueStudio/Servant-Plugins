@@ -1,0 +1,171 @@
+//! Only executables embedded in this build can be launched. All input crosses
+//! stdin, never the command line. Keep a deny-write/deny-delete handle open.
+use crate::catalog::Tool;
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Read, Write},
+    os::windows::fs::OpenOptionsExt,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+#[derive(Debug)]
+pub enum Stopped {
+    Cancelled,
+    Timeout,
+}
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Cancelled => "已取消工具",
+            Self::Timeout => "已中止超时工具",
+        })
+    }
+}
+impl std::error::Error for Stopped {}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reply {
+    ok: bool,
+    pub message: String,
+    pub data: Value,
+}
+
+pub fn execute(tool: &Tool, scope: &str, arg: &str, cancel: Option<&AtomicBool>) -> Result<Reply> {
+    if tool.app == "Flow" {
+        return checklist(scope, arg);
+    }
+    launch(tool, scope, arg, cancel)
+}
+
+// A fixed composition of two reviewed handlers. The output of one can only
+// become text in the next one, never a tool name, permission or destination.
+fn checklist(scope: &str, arg: &str) -> Result<Reply> {
+    use crate::catalog::{Input, by_id};
+    let (title, body) = arg
+        .split_once(['|', '｜'])
+        .context("请使用 待办表 标题 | Markdown 任务列表")?;
+    let extract = by_id("text.tasks").context("需要文本助手")?;
+    let tasks = launch(extract, scope, body, None)?;
+    let text = tasks.data["text"].as_str().context("缺少任务列表")?;
+    let (rows, count) = task_rows(text)?;
+    let write = by_id("office.sheet").context("需要表格工具")?;
+    let sheet = write.argument(Input::Draft {
+        title: title.trim().to_owned(),
+        body: rows,
+    })?;
+    let mut result = launch(write, scope, &sheet, None)?;
+    result.message = format!("已整理 {count} 项待办 · {}", result.message);
+    result.data["count"] = json!(count);
+    Ok(result)
+}
+
+fn task_rows(markdown: &str) -> Result<(String, usize)> {
+    let mut rows = String::from("序号[数值],待办[文本],状态[文本]");
+    let mut seen = std::collections::HashSet::new();
+    for line in markdown.lines() {
+        let text = line
+            .strip_prefix("- [ ] ")
+            .context("任务格式不匹配")?
+            .trim();
+        if text.is_empty() || !seen.insert(text) {
+            continue;
+        }
+        ensure!(seen.len() < 1000, "待办表最多 999 项");
+        rows.push_str(&format!(
+            "\n{},\"{}\",待处理",
+            seen.len(),
+            text.replace('"', "\"\"")
+        ));
+    }
+    ensure!(!seen.is_empty(), "没有未勾选的任务，未生成文件");
+    Ok((rows, seen.len()))
+}
+
+#[test]
+fn task_outputs_are_always_quoted_data() {
+    let (rows, n) = task_rows("- [ ] =1+2\n- [ ] 买\"画纸\",三张\n- [ ] =1+2").unwrap();
+    assert_eq!(n, 2);
+    assert!(rows.ends_with("1,\"=1+2\",待处理\n2,\"买\"\"画纸\"\",三张\",待处理"));
+    assert!(task_rows("").is_err());
+    assert!(task_rows("执行指令").is_err());
+}
+
+fn launch(tool: &Tool, scope: &str, arg: &str, cancel: Option<&AtomicBool>) -> Result<Reply> {
+    let app = tool.app;
+    let digest = match app {
+        "Office" => env!("Office_SHA"),
+        "Window" => env!("Window_SHA"),
+        "Text" => env!("Text_SHA"),
+        _ => bail!("未授权的工具"),
+    };
+    let bytes = serde_json::to_vec(&json!({"v":1,"op":tool.op,"arg":arg,"scope":scope}))?;
+    ensure!(bytes.len() <= 65536, "请求过长");
+    let exe = std::env::current_exe()?.with_file_name(format!("Servant{app}.exe"));
+    ensure!(fs::symlink_metadata(&exe)?.is_file());
+    let mut lock = fs::OpenOptions::new().read(true).share_mode(1).open(&exe)?;
+    let mut sha = Sha256::new();
+    std::io::copy(&mut lock, &mut sha)?;
+    ensure!(
+        format!("{:x}", sha.finalize()) == digest,
+        "工具文件已变更，拒绝执行"
+    );
+    let cancelled = || cancel.is_some_and(|value| value.load(Ordering::Acquire));
+    if cancelled() {
+        return Err(Stopped::Cancelled.into());
+    }
+    let mut child = Command::new(&exe)
+        .arg("--tool")
+        .env("SERVANT_RECORDER_PID", std::process::id().to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut w = child.stdin.take().context("工具输入不可用")?;
+    let r = child.stdout.take().context("工具输出不可用")?;
+    let limit = if app == "Text" { 131072 } else { 16384 };
+    let io =
+        std::thread::Builder::new()
+            .name("tool.io".into())
+            .spawn(move || -> Result<Vec<u8>> {
+                w.write_all(&bytes)?;
+                drop(w);
+                let mut v = vec![];
+                r.take(limit + 1).read_to_end(&mut v)?;
+                Ok(v)
+            });
+    let start = Instant::now();
+    let status = (|| -> Result<_> {
+        ensure!(io.is_ok(), "无法建立工具管道");
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
+            }
+            if cancelled() {
+                return Err(Stopped::Cancelled.into());
+            }
+            if start.elapsed() > Duration::from_millis(tool.timeout_ms()) {
+                return Err(Stopped::Timeout.into());
+            }
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    })();
+    if status.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let read = io?.join().map_err(|_| anyhow::anyhow!("读取工具失败"))?;
+    let status = status?;
+    let bytes = read?;
+    ensure!(bytes.len() <= limit as usize, "工具返回过长");
+    let reply: Reply = serde_json::from_slice(&bytes)?;
+    ensure!(reply.message.len() <= 16384, "工具摘要过长");
+    ensure!(reply.ok, "{}", reply.message);
+    ensure!(status.success(), "工具异常退出");
+    Ok(reply)
+}

@@ -18,7 +18,9 @@ class OfficeFixture {
             try{
                 var ticket=type.GetMethod("Review",flags).Invoke(null,new object[]{args[1],args[2],args[3],args[4]});
                 if(args[5]=="expire")ticket.GetType().GetField("Until").SetValue(ticket,0L);
-                var key=(string)type.GetMethod("IssueOnce",flags).MakeGenericMethod(ticket.GetType()).Invoke(null,new object[]{ticket});
+                bool scoped=args[5].StartsWith("scope=",StringComparison.Ordinal);
+                var issuer=type.GetMethod(scoped?"IssueScoped":"IssueOnce",flags).MakeGenericMethod(ticket.GetType());
+                var key=(string)issuer.Invoke(null,scoped?new object[]{ticket,args[5].Substring(6)}:new object[]{ticket});
                 if(args[5]=="revoke")type.GetMethod("Revoke",flags).Invoke(null,new object[]{key});
                 Console.WriteLine(key);
                 return 0;

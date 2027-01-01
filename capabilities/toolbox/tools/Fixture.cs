@@ -90,6 +90,12 @@ internal class Fixture {
                 if(scaled!=new Rectangle(40,30,200,120))throw new Exception("Reverse scaled selection");
                 target.Area=App.CropSpec(image.Size,new Rectangle(10,10,212,154));
             }
+            foreach(string entryName in new[]{"bound","wrong","aborted","disconnect","boundedVideo"}){
+                bool video=entryName=="boundedVideo"||entryName=="disconnect";
+                string code=App.Issue(target,video?"record":entryName=="aborted"?"inspect":"capture",
+                    video?"15,10":"","whale/studio");
+                File.WriteAllText(Path.Combine(args[0],entryName+".txt"),code);
+            }
             foreach(string name in new[]{"crop","cropvideo","cropresize"}){
                 var ticket=App.Issue(target,name=="cropvideo"?"record":"capture",name=="cropvideo"?"1,8":"");
                 File.WriteAllText(Path.Combine(args[0],name+".txt"),ticket);

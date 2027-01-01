@@ -36,7 +36,7 @@ try {
     if($LASTEXITCODE -or $result -notmatch '表格' -or $result -notmatch '配对项目'){throw "Extension unavailable $result"}
     Copy-Item -LiteralPath tools/run-preview.ps1 -Destination "$work/Start.ps1"
     & ./tools/shortcuts.ps1 -Preview $work
-    foreach($app in 'Window','Office','Projects'){
+    foreach($app in 'Window','Office','Projects','Text'){
         if(!(Test-Path -LiteralPath "$work/$app.lnk" -PathType Leaf) -or !(Test-Path -LiteralPath "$work/tools/dist/Servant$app.exe" -PathType Leaf)){
             throw "Missing preview application $app"
         }
