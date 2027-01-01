@@ -42,10 +42,11 @@ internal static partial class App {
     }
     static void Respond(bool ok,string msg) {
         var data=Utf8.GetBytes(Json.Serialize(new {ok=ok,message=msg})+"\n");
-        using(var s=Console.OpenStandardOutput())s.Write(data,0,data.Length);
+        try{using(var s=Console.OpenStandardOutput())s.Write(data,0,data.Length);}
+        catch(IOException){} // The caller may already have ended the session.
     }
     [STAThread]
-    static int Main(string[] args) {
+    internal static int Main(string[] args) {
         if(args.Length==0) {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

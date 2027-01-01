@@ -16,3 +16,12 @@
 - 鲸屿制造 1.2.0 加入沟边等待、跟随滞回与实时节奏，64 种赛道 × 3 档节奏测试通过。大肥鱼 1.1.0 新增单步帮助、撤销和留出玩家时间。两个生成模板与工作区一致，npm run check:p07 已通过，包括真实宿主、控制器、原版 WebGPU 和卸载，详见 .git/p08play.log。dist/p07 保留正式旧目录，dist/catalog.json 是预览版。
 - 下轮建议先做窗口工具可靠性与录屏体验，修复窗口 UI 阻塞、增加停止与时长选择、明确空白截图和 DPI 限制、加强 Computer Use 逐步授权；再做 Office 模板和编辑、桥接授权 UI、形象提供者生命周期和更多陪玩效果对照。新开发按测试发现调整。工具包当前只在本地分发，线上 setup 与通用发行流程尚未接纳 tools，不能将预览当作正式发行。
 - 不要因某一轮通过就提前停止八小时计划。继续记录阶段证据，截止时完成汇总并停掉本次心跳。工作电脑的本地时间是 Asia/Shanghai，设备离线时不要将漏过的时段算作实际工作。工具中不要显示密钥。后续若有新用户指令以最新指令为准。
+
+## 00:35 窗口助手与桌宠异步任务
+
+- Servant 152314c 给扩展验收增加 --until-idle，用真实宿主验证录屏从活动状态回到空闲。宿主 release 测试 75 通过、21 忽略。日志见 Servant/.git/p08tests2.log。
+- Servant-Plugins 的工具包升至 0.2.0。GUI 和桌宠共用子进程，支持选窗后框选区域、可调帧率和时长、提前停止并保存、状态查询、撤销未使用授权、凭据单次使用和最多六项的表单预检及写入核对。录制期间检查发起进程，发起进程异常退出会放弃未完成录制。独立程序入口和命令见 P08.md。
+- 仅用独立临时数据、合成窗口和合成项目。tools/check.ps1 -Readers 验证独立桌面表单的实际授权、撤销、后台录屏与提前停止，桌宠通过真实安装包完成截图、录屏、填写和点击。测过 212×154 的 PNG 和 AVI 裁剪、FFmpeg 解码 40 个变化帧、12 fps 的 24 帧、早停后索引完整。尺寸更改、录制发起进程被杀、目标不响应、过期、错用、重放、同名、只读和密码字段等负例通过。多字段运行途中失败不能自动回滚，区域为像素位置，截图前仍在内存读取整个目标窗口。最终打包回归见 .git/qa08r-final.log。MCP 本地项目模拟、工具单测 3 项及 Lerna 的 39 个工作区回归通过，见 .git/p08r2.log。
+- dist/catalog.json 已更新，37 项，未推送或发布，首轮的隔离预览保持原版。阶段性合并预览时再从仓库根目录运行 tools/preview.ps1，避免每轮都复制游戏包。
+- 下一轮优先做 Office 生成质量。当前 apps/Office.cs 使用系统 .NET Framework 压缩和 XML 写入。建议补全 CSV 引号与多行、编号前导零、金额和日期格式，以及建议书或周报与预算模板。在临时目录中用 python-docx 与 openpyxl 独立读回结果。后续再增加本地选文件、限定授权、另存副本的编辑操作。继续推进项目授权 UI、形象父子生命周期以及陪玩策略学习的效果对照。
+- 复测环境从 D:/HaiyueStudio/Pet 设置 CARGO_HOME 为 .tools/cargo 的绝对路径、RUSTUP_HOME 为 .tools/rustup 的绝对路径、PATH 前置 CARGO_HOME/bin、CARGO_NET_OFFLINE=true。切到 ../Servant-Plugins/capabilities/toolbox 后运行 ./tools/build.ps1 和 ./tools/check.ps1 -Readers。项目桥执行 python -X utf8 tools/projects.py。

@@ -1,11 +1,12 @@
 #requires -Version 7.4
-param([string]$HostExe="$PSScriptRoot/../../../../Servant/dist/HaiyuePet.exe",[switch]$Readers)
+param([string]$HostExe="$PSScriptRoot/../../../../Servant/target/release/haiyue-pet.exe",[switch]$Readers)
 $ErrorActionPreference='Stop'
 $local=$env:LOCALAPPDATA
 $work=Join-Path $env:TEMP ('servant-tools-'+[guid]::NewGuid().ToString('N'))
 $fx=$null
-function Test-Tool([string]$text,[string]$pattern){
-    $response=& "$work/HaiyuePet.exe" --extension-test tools $text 2>&1 | Out-String
+function Test-Tool([string]$text,[string]$pattern,[switch]$UntilIdle){
+    $opts=@(if($UntilIdle){"--until-idle"})
+    $response=& "$work/HaiyuePet.exe" --extension-test tools $text @opts 2>&1 | Out-String
     if($LASTEXITCODE -or $response -notmatch $pattern){throw "Tool response did not match $pattern $response"}
     $response.Trim()
 }
@@ -13,7 +14,7 @@ Push-Location "$PSScriptRoot/.."
 try{
     [void][IO.Directory]::CreateDirectory($work)
     $env:LOCALAPPDATA=$work
-    Copy-Item -LiteralPath $HostExe -Destination $work
+    Copy-Item -LiteralPath $HostExe -Destination "$work/HaiyuePet.exe"
     $pkg=Get-Content package.json -Raw|ConvertFrom-Json
     [IO.Compression.ZipFile]::ExtractToDirectory("$PWD/../../dist/tools-$($pkg.version).zip",$work)
     & "$work/tools/tools/register.ps1" Install
@@ -23,7 +24,7 @@ try{
     Test-Tool '表格 数据 | a,b; a' '未执行'
     Test-Tool '执行 whoami' '未注册'
     $lib="$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
-    & "$lib\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /main:Fixture "/out:$work\fixture.exe" "/lib:$lib\WPF" /r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll apps\Common.cs apps\Window.cs apps\Movie.cs tools\Fixture.cs
+    & "$lib\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /main:Fixture "/out:$work\fixture.exe" "/lib:$lib\WPF" /r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll apps\Common.cs apps\Window.cs apps\Movie.cs apps\FormFill.cs apps\Region.cs tools\Fixture.cs
     if($LASTEXITCODE){throw 'Could not compile fixture'}
     $fx=Start-Process "$work/fixture.exe" -WindowStyle Hidden -ArgumentList ('"'+$work+'"') -PassThru
     for($i=0;$i -lt 80 -and !(Test-Path "$work/mismatch.txt");$i++){Start-Sleep -Milliseconds 100}
@@ -35,15 +36,35 @@ try{
     Test-Tool "点击 $(Read-Ticket invoke)" '已调用按钮'
     Start-Sleep -Milliseconds 150
     if((Read-Ticket clicked) -cne '小鲸小枫'){throw 'Incorrect content'}
+    Test-Tool "填表 $(Read-Ticket badform)" '未填写'
+    Test-Tool "填表 $(Read-Ticket password)" '未填写'
+    Test-Tool "填表 $(Read-Ticket duplicate)" '不能重复'
+    Test-Tool "填表 $(Read-Ticket duplicateName)" '控件名称有重复'
+    Test-Tool "填表 $(Read-Ticket readonly)" '不可写'
+    if((Read-Ticket first) -cne '小鲸小枫'){throw 'Unsafe partial fill'}
+    Test-Tool "填表 $(Read-Ticket form)" '已填写并核对 2 项'
+    if((Read-Ticket first) -cne '小鲸' -or (Read-Ticket second) -cne '杭州' -or (Read-Ticket clicked) -cne '小鲸小枫'){throw 'Incorrect multi-field change'}
+    if((Read-Ticket worker) -notmatch '确认写入' -or (Read-Ticket worker) -match '测试口令'){throw "Unsafe control list or worker failure $(Read-Ticket worker)"}
+    Test-Tool "截图 $(Read-Ticket revoked)" '已用过'
     Test-Tool "截图 $(Read-Ticket capture)" '已保存截图'
     Test-Tool "截图 $(Read-Ticket capture)" '已用过'
-    Test-Tool "录屏 $(Read-Ticket record)" '已保存.*avi'
+    Test-Tool "录屏 $(Read-Ticket record)" 'returned to idle.*已保存.*avi' -UntilIdle
     $dir="$work/HaiyuePet/tools/output"
     if(@(Get-ChildItem $dir -File -Recurse).Count -ne 4){throw 'Incorrect output count'}
     if($Readers){
         & python -X utf8 tools/readers.py $dir
         if($LASTEXITCODE){throw 'Artifact reader failure'}
     }
+    & python -X utf8 tools/recording.py $work
+    if($LASTEXITCODE){throw 'Recorder regression'}
+    [IO.File]::WriteAllText("$work/desktop","yes")
+    for($i=0;$i -lt 80 -and !(Test-Path "$work/desktop.txt");$i++){Start-Sleep -Milliseconds 100}
+    $report=Read-Ticket desktop
+    if($report -notmatch '^PASS desktop'){throw "GUI exercise failed $report"}
+    $report
+    [IO.File]::WriteAllText("$work/delay","yes")
+    for($i=0;$i -lt 40 -and !(Test-Path "$work/busy");$i++){Start-Sleep -Milliseconds 40}
+    Test-Tool "查看控件 $(Read-Ticket slow)" '未响应'
     [IO.File]::AppendAllText("$work/tools/dist/ServantOffice.exe",'changed')
     Test-Tool "文档 篡改 | 检查" '工具文件已变更'
     "PASS isolated toolbox $work"

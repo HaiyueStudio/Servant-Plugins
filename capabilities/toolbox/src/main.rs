@@ -3,6 +3,7 @@ mod project;
 #[allow(dead_code)]
 #[path = "../../../packages/plugin-sdk/rust/protocol.rs"]
 mod protocol;
+mod record;
 #[path = "../../../packages/plugin-sdk/rust/service.rs"]
 mod service;
 use anyhow::{Context, Result, bail, ensure};
@@ -16,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const HELP: &str = "文档 标题 | 正文（可换行）\n表格 标题 | 品名,数量; 茶,2\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码。";
+const HELP: &str = "文档 标题 | 正文（可换行）\n表格 标题 | 品名,数量; 茶,2\n窗口助手生成一次性授权码后使用 截图 码、录屏 码、查看控件 码、点击 码、填写 码、填表 码。\n录屏状态、停止录屏。\n当前范围、监听项目 名称、项目消息 名称、确认项目 名称 | 序号、发送项目 名称 | 内容、停止监听。";
 fn action(text: &str) -> Result<(&'static str, &'static str, &str)> {
     let (op, args) = text
         .trim()
@@ -30,6 +31,7 @@ fn action(text: &str) -> Result<(&'static str, &'static str, &str)> {
         "查看控件" => ("Window", "inspect"),
         "点击" => ("Window", "invoke"),
         "填写" => ("Window", "fill"),
+        "填表" => ("Window", "form"),
         _ => bail!("未注册的工具"),
     };
     ensure!(
@@ -55,6 +57,7 @@ fn invoke(app: &str, input: &Value) -> Result<String> {
     );
     let mut child = Command::new(&exe)
         .arg("--tool")
+        .env("SERVANT_RECORDER_PID", std::process::id().to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -74,7 +77,7 @@ fn invoke(app: &str, input: &Value) -> Result<String> {
         if child.try_wait()?.is_some() {
             break;
         }
-        if start.elapsed() > Duration::from_secs(35) {
+        if start.elapsed() > Duration::from_secs(if input["op"] == "record" { 35 } else { 7 }) {
             let _ = child.kill();
             let _ = child.wait();
             bail!("已中止超时工具");
@@ -88,13 +91,23 @@ fn invoke(app: &str, input: &Value) -> Result<String> {
     ensure!(v["ok"] == true, "{message}");
     Ok(message.into())
 }
-fn handle(p: &Value, watch: &mut project::Watch) -> Result<Value> {
+#[derive(Default)]
+struct Session {
+    watch: project::Watch,
+    jobs: record::Tasks,
+}
+fn handle(p: &Value, state: &mut Session) -> Result<Value> {
     let scope = p["scope"].as_str().context("scope")?;
     ensure!(scope.len() <= 512 && !scope.is_empty() && !scope.chars().any(char::is_control));
-    if p["op"] == "poll" {
-        return watch.poll(scope);
-    }
     let text = p["text"].as_str().unwrap_or("").trim();
+    let op = p["op"].as_str().context("需要操作")?;
+    ensure!(matches!(op, "poll" | "menu" | "command"), "未知操作");
+    if let Some(v) = state.jobs.handle(scope, op, text)? {
+        return Ok(v);
+    }
+    if op == "poll" {
+        return state.watch.poll(scope);
+    }
     if p["op"] == "menu" || matches!(text, "" | "帮助" | "列表") {
         return Ok(json!({"notice":HELP}));
     }
@@ -102,9 +115,12 @@ fn handle(p: &Value, watch: &mut project::Watch) -> Result<Value> {
     if let Some("监听项目" | "停止监听" | "当前范围" | "发送项目" | "确认项目" | "项目消息") =
         text.split_whitespace().next()
     {
-        return watch.command(scope, text);
+        return state.watch.command(scope, text);
     }
     let (app, op, args) = action(text)?;
+    if op == "record" {
+        return state.jobs.start(scope, args);
+    }
     let msg = invoke(app, &json!({"v":1,"op":op,"arg":args,"scope":scope}))?;
     Ok(json!({"notice":msg,"reaction":["praise","已完成"]}))
 }
@@ -115,7 +131,7 @@ fn main() -> Result<()> {
         Some("--grant-project" | "--revoke-project") => return project::admin(&args),
         _ => {}
     }
-    let mut watch = project::Watch::default();
+    let mut watch = Session::default();
     if std::env::args().nth(1).as_deref() == Some("--export-apps") {
         let dir = std::env::current_exe()?.parent().unwrap().to_path_buf();
         fs::write(
@@ -150,14 +166,14 @@ fn explicit_only() {
     assert!(
         handle(
             &json!({"op":"other","scope":"test","text":"点击 abc"}),
-            &mut project::Watch::default()
+            &mut Session::default()
         )
         .is_err()
     );
     assert!(
         handle(
             &json!({"op":"command","scope":"../\n","text":"截图 test"}),
-            &mut project::Watch::default()
+            &mut Session::default()
         )
         .is_err()
     );

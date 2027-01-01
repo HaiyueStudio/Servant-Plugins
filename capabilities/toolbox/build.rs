@@ -14,7 +14,9 @@ fn main() {
             "/r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll"])
             .arg(format!("/lib:{}",base.join("WPF").display()))
             .arg(format!("/out:{}",file.display()))
-            .args(["apps\\Common.cs","apps\\Movie.cs",&format!("apps\\{name}.cs")])
+            .arg("apps\\Common.cs")
+            .arg(format!("apps\\{name}.cs"))
+            .args(if name=="Window"{vec!["apps\\Movie.cs","apps\\FormFill.cs","apps\\Region.cs"]}else{vec![]})
             .status().expect("Windows .NET Framework compiler");
         assert!(status.success(), "Cannot build {name}");
         let hash = Sha256::digest(fs::read(&file).unwrap());
