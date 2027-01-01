@@ -169,6 +169,13 @@ def integration(root):
         assert api('poll', job=job)['error']['code'] == 'unknown_job'
     print('PASS 22 schema entries, least privilege, input rejection, one in-flight job')
     with connect(root, ids) as api:
+        for blocked in ['project.reply', 'project.send', 'servant_send', '确认发件', '回复项目']:
+            denial=api('call', tool=blocked, input={})
+            assert not denial['ok'] and 'job' not in denial, denial
+        sample='/tools 确认发件 test | 012345ABCDFF'
+        assert invoke(api, 'text.unique', text=sample)['text']==sample
+        assert not (root/'HaiyuePet/tools/mailboxes.sqlite3').exists()
+        print('PASS project delivery remains outside tool API, command-like text is inert')
         assert invoke(api, 'text.unique', text='甲\r\n 甲 \n乙\n\n乙')['text'] == '甲\n乙'
         todo = invoke(api, 'text.tasks', text='- [ ] 复查\n~~~\n- [ ] 示例\n~~~\n- [x] 已做\n2. [ ] 填表')
         assert todo['text'] == '- [ ] 复查\n- [ ] 填表'

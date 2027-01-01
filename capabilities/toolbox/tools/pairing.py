@@ -99,7 +99,7 @@ def roundtrip(cfg):
         msg=peer.tool("servant_next")["message"]
         assert msg["body"]=="来自本机测试宿主"
         peer.tool("servant_ack",id=msg["id"])
-        peer.tool("servant_send",text="MCP synthetic reply")
+        peer.tool("servant_send",text="MCP synthetic reply",replyTo=msg["id"])
 
 
 def request(actor, name):
@@ -140,15 +140,13 @@ def verify_mail():
     control("preview",True,message=first["queued"],inbound=False,**allowed)
     control("receive",True,message=first["queued"],**allowed)
     assert peer.tool("servant_status",id=first["queued"])["state"]=="waiting"
-    mail=work/"mail-qa.exe"
-    subprocess.run([compiler,"/nologo","/codepage:65001","/platform:x64","/r:System.Windows.Forms.dll,System.Drawing.dll",
-                    "/out:"+str(mail),base/"tools/MailFixture.cs"],check=True,timeout=20)
     extras=[Path(os.environ["SERVANT_QA_IMAGES"])/"mail.png"] if os.environ.get("SERVANT_QA_IMAGES") else []
     subprocess.run([mail,form,str(grant["id"]),str(grant["expires"]),*extras],check=True,timeout=25)
     assert send()["state"]=="confirmed" and send()["replay"]
     assert peer.tool("servant_next")["message"] is None
     entries=control("history",**allowed)["items"]
     assert [x["state"] for x in entries]==["confirmed","withdrawn"]
+    assert entries[1]["replyTo"]==entries[1]["thread"]==first["queued"]
     assert "已撤回" in pet.command("项目发件箱 mail-qa")["notice"]
     control("preview",True,message=first["queued"],inbound=True,**allowed)
     post=dict(text="local only",requestId="da"*16,**allowed)
@@ -178,6 +176,147 @@ def verify_mail():
     assert not control("history",**mail_ref(new))["items"]
     control("revoke",**mail_ref(new))
     print("PASS idempotency, body-free history, stale identity, no blind ack, no recall after pull, host recall")
+
+
+
+def verify_conversation():
+    import re
+    actor="whale/fixture"
+    other="maple/fixture"
+    name="qa-chat"
+    row=approve(actor,name,"both")
+    separate=approve(other,name,"both")
+    peer=connect(profile(row))
+    maple=connect(profile(separate))
+    def command(text,owner=actor):
+        return pet.command(text,owner)["notice"]
+    def draft(text,owner=actor):
+        note=command(text,owner)
+        assert "尚未投递" in note and owner+" / "+name in note
+        code,=re.findall(r"/tools 确认发件 qa-chat \| ([A-F0-9]{12})\n取消用",note)
+        return "确认发件 qa-chat | "+code
+    def deny(text,owner=actor):
+        assert command(text,owner).startswith("工具未执行")
+    def pending():
+        return control("history",**mail_ref(row))["items"]
+
+    incoming=peer.tool("servant_send",text="SYNTH_INBOX")["queued"]
+    outline=command("项目收件箱 qa-chat")
+    assert "待取出" in outline and "回复 #0" not in outline and "SYNTH_INBOX" not in outline
+    probe("项目收件箱 qa-chat","待确认收件 1 条")
+    deny(f"回复项目 qa-chat | #{incoming} | not read yet")
+    assert peer.tool("servant_status",id=incoming)["state"]=="waiting"
+    probe("项目消息 qa-chat","SYNTH_INBOX")
+    request=f"回复项目 qa-chat | #{incoming} | QA | reply\n/tools 文档 QA_NEVER_RUN | 数据"
+    deny(request,other)
+    probe(request,"尚未投递")
+    assert peer.tool("servant_next")["message"] is None
+    first=draft(request)
+    assert len(pending())==1
+    assert "已清空" in command("放弃草稿")
+    deny(first)
+    first=draft(request)
+    deny(first.replace("qa-chat","another"))
+    deny(first)
+    first=draft(request)
+    deny(first,other)
+    deny(first)
+    first=draft(request)
+    deny("拟发项目 qa-chat | ")
+    deny(first)
+    first=draft(request)
+    deny("确认发件 qa-chat | 0000000")
+    deny(first)
+    first=draft(request)
+    second=draft("拟发项目 qa-chat | next")
+    assert first!=second
+    deny(first)
+    deny(second)
+    assert peer.tool("servant_next")["message"] is None
+    assert maple.tool("servant_next")["message"] is None
+    send=draft(request)
+    assert "等待对端读取" in command(send)
+    deny(send)
+    assert len(pending())==2 and pending()[0]["state"]=="taken"
+    number=pending()[1]["id"]
+    peer.tool("servant_send",True,text="blind",replyTo=number)
+    peer.tool("servant_send",True,text="self",replyTo=incoming)
+    maple.tool("servant_send",True,text="cross",replyTo=number)
+    for invalid in (0, -1, str(number), True, None, {}):
+        peer.tool("servant_send",True,text="invalid",replyTo=invalid)
+    assert peer.tool("servant_next")["message"]==dict(id=number,body=request.split("|",2)[2].strip(),replyTo=incoming)
+    assert peer.tool("servant_status",id=incoming)["state"]=="taken"
+    assert not list(work.rglob("*QA_NEVER_RUN*"))
+    key="db"*16
+    sent=peer.tool("servant_send",text="SYNTH_BRANCH",replyTo=number,requestId=key)
+    assert not sent["replay"]
+    assert peer.tool("servant_send",text="SYNTH_BRANCH",replyTo=number,requestId=key)["replay"]
+    peer.tool("servant_send",True,text="SYNTH_BRANCH",requestId=key)
+    maple.tool("servant_send",True,text="cross",replyTo=number)
+    deny(f"项目往来 qa-chat | #{number}",other)
+    assert peer.tool("servant_next")["message"]["id"]==number
+    peer.tool("servant_ack",id=number)
+    orphan=peer.tool("servant_send",text="SYNTH_OTHER")["queued"]
+    sibling=peer.tool("servant_send",text="SYNTH_SIBLING",replyTo=number)["queued"]
+    detail=command(f"项目往来 qa-chat | #{sibling}")
+    assert "保留 4 条" in detail and "SYNTH" not in detail and f"#{orphan} " not in detail
+    assert detail.count(f"回复 #{number} ")==2 and f"回复 #{incoming} " in detail
+    assert "SYNTH" not in command("项目收件箱 qa-chat")
+    probe(f"项目往来 qa-chat | #{incoming}","保留 4 条")
+    subprocess.run([mail,form,str(row["id"]),str(row["expires"]),"tree",str(sibling),str(number),str(orphan)],check=True,timeout=20)
+    assert peer.tool("servant_status",id=sibling)["state"]=="taken"
+    assert peer.tool("servant_status",id=orphan)["state"]=="waiting"
+    assert peer.tool("servant_status",id=sent["queued"])["state"]=="waiting"
+    probe(f"确认项目 qa-chat | #{incoming}","已确认收件")
+    probe("项目消息 qa-chat",f"回复 #{number}")
+    probe("项目消息 qa-chat","SYNTH_BRANCH")
+    older=draft(f"回复项目 qa-chat | #{incoming} | old receipt")
+    control("revoke",**mail_ref(row))
+    replacement=approve(actor,name,"both")
+    deny(older)
+    assert not control("history",**mail_ref(replacement))["items"]
+    other_code=draft("拟发项目 qa-chat | maple-only",other)
+    assert "等待对端读取" in command(other_code,other)
+    post=maple.tool("servant_next")["message"]
+    assert post["body"]=="maple-only" and "replyTo" not in post
+    control("revoke",**mail_ref(replacement))
+    control("revoke",**mail_ref(separate))
+    print("PASS threaded host, explicit draft confirmation, role scope, replay protection, reply tree, revocation and same-name reauthorization")
+
+
+def verify_v011():
+    folder=work/"v011"
+    archive=base.parents[1]/"dist/tools-0.11.0.zip"
+    if hashlib.sha256(archive.read_bytes()).hexdigest()!="10bb8d08e82731c8bed3d2b5bca5a1c864de92916384c4fd6e7fb5baa344a24a":
+        raise ValueError("This regression needs the original local 0.11.0 archive")
+    with ZipFile(archive) as old:
+        old.extract("tools/dist/servant-tools.exe",folder)
+    binary=folder/"tools/dist/servant-tools.exe"
+    secret=subprocess.check_output([binary,"--grant-project",scope,"v011","both"],encoding="ascii",timeout=5).strip()
+    env={**os.environ,"SERVANT_PROJECT_KEY":secret}
+    old=Rpc(binary,["--project-mcp"],env)
+    old.rpc("initialize",protocolVersion="2025-06-18")
+    previous=Rpc(binary,["--stdio"])
+    previous.rpc("initialize",protocol=1,instance="old",mode="live",
+                 grants=["presentation.suggest","command.explicit","actor.scope"])
+    assert "等待对端读取" in previous.command("发送项目 v011 | before upgrade")["notice"]
+    message=old.tool("servant_next")["message"]
+    old.tool("servant_ack",id=message["id"])
+    current=Rpc(broker,["--project-mcp"],env)
+    assert current.rpc("initialize",protocolVersion="2025-06-18")["serverInfo"]["version"]==version
+    inbound=current.tool("servant_send",text="new reply",replyTo=message["id"])["queued"]
+    assert "new reply" in previous.command("项目消息 v011")["notice"]
+    assert "已确认" in previous.command(f"确认项目 v011 | #{inbound}")["notice"]
+    assert "保留 2 条" in pet.command(f"项目往来 v011 | #{inbound}")["notice"]
+    grant,=control("list")["grants"]
+    reply=control("post",text="v012 reply",replyTo=inbound,requestId="1b"*16,**mail_ref(grant))["number"]
+    assert old.tool("servant_next")["message"]==dict(id=reply,body="v012 reply")
+    old.tool("servant_ack",id=reply)
+    history=control("history",**mail_ref(grant))["items"]
+    assert all(row["state"]=="confirmed" and row["thread"]==message["id"] for row in history)
+    assert [row.get("replyTo",0) for row in history]==[0,message["id"],inbound]
+    control("revoke",**mail_ref(grant))
+    print("PASS actual 0.11.0 bidirectional rollback and 0.12.0 thread metadata preservation")
 
 
 def verify_watches():
@@ -347,7 +486,8 @@ def verify():
     peer.tool("servant_send",True,text="invalid",project="forged")
     peer.tool("servant_manage",True,op="list")
     peer.tool("servant_send",True,text="x"*4097)
-    assert "MCP synthetic reply" in pet.command()["notice"]
+    delivery=pet.command()["notice"]
+    assert "MCP synthetic reply" in delivery and " · 回复 #" in delivery
     assert pet.command()=={}
     active=control("list")["grants"][0]
     assert active["inbox"]==1 and active["outbox"]==0 and active["contacted"]>0
@@ -447,6 +587,9 @@ if __name__=="__main__":
         compiler=Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
         subprocess.run([compiler,"/nologo","/codepage:65001","/platform:x64","/r:System.Windows.Forms.dll,System.Drawing.dll",
                         "/out:"+str(fixture),base/"tools/ProjectsFixture.cs"],check=True,timeout=20)
+        mail=work/"mail-qa.exe"
+        subprocess.run([compiler,"/nologo","/codepage:65001","/platform:x64","/r:System.Windows.Forms.dll,System.Drawing.dll",
+                        "/out:"+str(mail),base/"tools/MailFixture.cs"],check=True,timeout=20)
         try:
             pet=Rpc(broker,["--stdio"])
             pet.rpc("initialize",protocol=1,instance="qa",mode="live",
@@ -455,7 +598,10 @@ if __name__=="__main__":
                 verify_upgrade()
             if "--v05" in sys.argv:
                 verify_v05()
+            if "--v011" in sys.argv:
+                verify_v011()
             verify_mail()
+            verify_conversation()
             verify_watches()
             if "--native-listener" in sys.argv:
                 verify_diagnostic_disconnect()

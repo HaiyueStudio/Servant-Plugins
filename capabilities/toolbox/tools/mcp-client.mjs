@@ -43,7 +43,8 @@ try {
     assert.equal((await tool('servant_next', {})).message, null);
     await assert.rejects(tool('servant_send', {text:'denied', project:'elsewhere'}));
     await assert.rejects(tool('servant_manage', {op:'list'}));
-    const sent = await tool('servant_send', {text:'MCP synthetic reply'});
+    assert.equal(tools.find(t=>t.name==='servant_send').inputSchema.properties.replyTo.minimum, 1);
+    const sent = await tool('servant_send', {text:'MCP synthetic reply',replyTo:message.id});
     assert.ok(sent.queued > 0);
     assert.equal((await tool('servant_status', {id:sent.queued})).status, 'queued');
     console.log('PASS MCP SDK stdio handshake, bounded tool discovery, delivery and acknowledgement');

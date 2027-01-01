@@ -30,9 +30,34 @@ pub(super) fn transaction(db: &Connection) -> Result<rusqlite::Transaction<'_>> 
     )?)
 }
 
+pub(super) fn validate(text: &str) -> Result<()> {
+    ensure!(
+        !text.trim().is_empty()
+            && text.len() <= 4096
+            && !text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
+        "消息长度或内容不合法"
+    );
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Entry {
+    pub id: i64,
+    pub inbound: bool,
+    time: i64,
+    pub state: String,
+    taken: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<i64>,
+    pub thread: i64,
+}
+
 impl Grant {
     pub(super) fn send(&self, db: &Connection, inbound: bool, text: &str) -> Result<i64> {
-        self.enqueue(db, inbound, text, None).map(|r| r.0)
+        self.enqueue(db, inbound, text, None, None).map(|r| r.0)
     }
 
     pub(super) fn enqueue(
@@ -41,22 +66,16 @@ impl Grant {
         inbound: bool,
         text: &str,
         retry: Option<&str>,
+        reply_to: Option<i64>,
     ) -> Result<(i64, bool)> {
         if db.is_autocommit() {
             let tx = transaction(db)?;
-            let result = self.enqueue(&tx, inbound, text, retry)?;
+            let result = self.enqueue(&tx, inbound, text, retry, reply_to)?;
             tx.commit()?;
             return Ok(result);
         }
         self.check(inbound)?;
-        ensure!(
-            !text.trim().is_empty()
-                && text.len() <= 4096
-                && !text
-                    .chars()
-                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')),
-            "消息长度或内容不合法"
-        );
+        validate(text)?;
         let token = retry
             .map(|s| -> Result<String> {
                 ensure!(
@@ -75,6 +94,10 @@ impl Grant {
                 )
                 .optional()?
         {
+            ensure!(
+                self.parent(db, id)? == reply_to,
+                "请为不同的回复对象生成新标识"
+            );
             // A finished key returns the original receipt, never a fresh send.
             // While its body still exists, detect accidental reuse with other text.
             if self.status(db, inbound, id)? == "queued" {
@@ -85,6 +108,9 @@ impl Grant {
             }
             return Ok((id, true));
         }
+        let root = reply_to
+            .map(|parent| self.reply_root(db, inbound, parent))
+            .transpose()?;
         ensure!(
             db.execute(
                 "INSERT INTO messages(owner,direction,body) SELECT ?1,?2,x''
@@ -105,6 +131,12 @@ impl Grant {
             "INSERT INTO mail_delivery(message,version) VALUES (?,2)",
             [id],
         )?;
+        if let (Some(parent), Some(root)) = (reply_to, root) {
+            db.execute(
+                "INSERT INTO mail_links(child,owner,parent,root) VALUES(?,?,?,?)",
+                params![id, self.id, parent, root],
+            )?;
+        }
         if let Some(key) = token {
             db.execute(
                 "INSERT INTO mail_keys(owner,direction,token,message) VALUES(?,?,?,?)",
@@ -237,44 +269,35 @@ impl Grant {
         Ok(())
     }
 
-    fn history(&self, db: &Connection) -> Result<Value> {
-        let mut q=db.prepare("SELECT m.id,m.direction,m.created,CASE
-            WHEN d.taken IS NOT NULL THEN 'taken' WHEN d.message IS NULL THEN 'legacy' ELSE 'waiting' END,
-            d.taken,0 AS closed FROM messages m LEFT JOIN mail_delivery d ON d.message=m.id WHERE m.owner=?1
-            UNION ALL SELECT id,direction,confirmed,CASE WHEN w.message IS NULL THEN 'confirmed' ELSE 'withdrawn' END,
-            NULL,1 FROM receipts LEFT JOIN withdrawn w ON w.message=id WHERE owner=?1
-            ORDER BY closed,1 LIMIT 300")?;
-        let rows=q.query_map([self.id],|r|Ok(json!({
-            "id":r.get::<_,i64>(0)?,"inbound":r.get::<_,bool>(1)?,"time":r.get::<_,i64>(2)?,
-            "state":r.get::<_,String>(3)?,"taken":r.get::<_,Option<i64>>(4)?.unwrap_or_default()
-        })))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(json!({"items":rows}))
-    }
-    pub(super) fn outbox(&self, db: &Connection) -> Result<String> {
-        self.check(false)?;
-        let entries = self.history(db)?;
-        let rows = entries["items"].as_array().context("缺少发件记录")?;
-        let mut outgoing = rows
-            .iter()
-            .filter(|r| r["inbound"] == false)
-            .collect::<Vec<_>>();
-        outgoing.sort_unstable_by_key(|r| std::cmp::Reverse(r["id"].as_i64()));
-        let lines = outgoing
-            .into_iter()
-            .take(12)
-            .map(|row| {
-                format!(
-                    "#{} · {}",
-                    row["id"],
-                    describe(row["state"].as_str().unwrap_or_default())
-                )
+    pub(super) fn history(&self, db: &Connection) -> Result<Vec<Entry>> {
+        let mut q=db.prepare(
+            "WITH items(id,direction,time,state,taken,closed) AS (
+                SELECT m.id,m.direction,m.created,
+                    CASE WHEN d.taken IS NOT NULL THEN 'taken'
+                         WHEN d.message IS NULL THEN 'legacy' ELSE 'waiting' END,
+                    d.taken,0
+                FROM messages m LEFT JOIN mail_delivery d ON d.message=m.id WHERE m.owner=?1
+                UNION ALL
+                SELECT id,direction,confirmed,
+                    CASE WHEN w.message IS NULL THEN 'confirmed' ELSE 'withdrawn' END,NULL,1
+                FROM receipts LEFT JOIN withdrawn w ON w.message=id WHERE owner=?1
+            )
+            SELECT a.id,a.direction,a.time,a.state,coalesce(a.taken,0),l.parent,coalesce(l.root,a.id)
+            FROM items a LEFT JOIN mail_links l ON l.owner=?1 AND l.child=a.id
+            ORDER BY a.closed,a.id LIMIT 300"
+        )?;
+        let rows = q.query_map([self.id], |r| {
+            Ok(Entry {
+                id: r.get(0)?,
+                inbound: r.get(1)?,
+                time: r.get(2)?,
+                state: r.get(3)?,
+                taken: r.get(4)?,
+                reply_to: r.get(5)?,
+                thread: r.get(6)?,
             })
-            .collect::<Vec<_>>();
-        Ok(if lines.is_empty() {
-            "暂无发件记录".into()
-        } else {
-            lines.join("\n")
-        })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
 
@@ -302,7 +325,7 @@ pub(super) fn manage(db: &Connection, v: &Value) -> Result<Value> {
             .context("消息编号无效")
     };
     match v["op"].as_str() {
-        Some("history") => g.history(db),
+        Some("history") => Ok(json!({"items":g.history(db)?})),
         Some("preview") => {
             let inbound = v["inbound"].as_bool().context("请指定收发方向")?;
             Ok(json!({"text":g.read(db,inbound,number()?,inbound)?}))
@@ -322,6 +345,7 @@ pub(super) fn manage(db: &Connection, v: &Value) -> Result<Value> {
                 false,
                 v["text"].as_str().context("缺少正文")?,
                 Some(key),
+                reply::target(v)?,
             )?;
             Ok(json!({"number":id,"replay":replay,"state":g.state(db,false,id)?}))
         }
@@ -400,16 +424,22 @@ mod tests {
         let (db, g) = new_grant()?;
         let key = "a".repeat(32);
         let tx = transaction(&db)?;
-        let (id, _) = g.enqueue(&tx, false, "draft", Some(&key))?;
-        assert_eq!(g.enqueue(&tx, false, "draft", Some(&key))?, (id, true));
-        assert!(g.enqueue(&tx, false, "other", Some(&key)).is_err());
-        let (incoming, _) = g.enqueue(&tx, true, "from peer", Some(&key))?;
+        let (id, _) = g.enqueue(&tx, false, "draft", Some(&key), None)?;
+        assert_eq!(
+            g.enqueue(&tx, false, "draft", Some(&key), None)?,
+            (id, true)
+        );
+        assert!(g.enqueue(&tx, false, "other", Some(&key), None).is_err());
+        let (incoming, _) = g.enqueue(&tx, true, "from peer", Some(&key), None)?;
         assert_ne!(id, incoming);
         g.withdraw(&tx, id)?;
-        assert_eq!(g.enqueue(&tx, false, "draft", Some(&key))?, (id, true));
+        assert_eq!(
+            g.enqueue(&tx, false, "draft", Some(&key), None)?,
+            (id, true)
+        );
         assert_eq!(g.state(&tx, false, id)?, "withdrawn");
         for i in 0..100 {
-            let (number, _) = g.enqueue(&tx, false, "more", Some(&format!("{i:032x}")))?;
+            let (number, _) = g.enqueue(&tx, false, "more", Some(&format!("{i:032x}")), None)?;
             g.withdraw(&tx, number)?;
         }
         assert!(g.status(&tx, false, id).is_err());

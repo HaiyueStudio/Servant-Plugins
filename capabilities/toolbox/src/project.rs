@@ -1,7 +1,9 @@
 //! Explicit local mailboxes. The MCP peer cannot select a project, actor, file, or desktop command.
 pub mod approval;
+mod draft;
 pub mod inbox;
 mod mail;
+mod reply;
 mod vault;
 mod workspace;
 use anyhow::{Context, Result, bail, ensure};
@@ -35,6 +37,7 @@ fn schema(db: &Connection) -> Result<()> {
         direction INTEGER NOT NULL,confirmed INTEGER NOT NULL DEFAULT(unixepoch()));
         CREATE INDEX IF NOT EXISTS recent ON receipts(owner,direction,id);")?;
     mail::setup(db)?;
+    reply::setup(db)?;
     approval::setup(db)
 }
 fn hash(s: &str) -> String {
@@ -127,6 +130,7 @@ fn remote(db: &Connection, digest: &str) -> Result<Grant> {
 }
 #[derive(Default)]
 pub struct Watch {
+    draft: Option<draft::Draft>,
     current: std::collections::VecDeque<Subscription>,
 }
 struct Subscription {
@@ -138,6 +142,7 @@ struct Subscription {
 }
 impl Watch {
     pub fn bind(&mut self, scope: &str) {
+        self.expire_review(scope);
         if self.current.front().is_some_and(|item| item.scope != scope) {
             self.current.clear();
         }
@@ -145,6 +150,9 @@ impl Watch {
     pub fn command(&mut self, scope: &str, text: &str) -> Result<Value> {
         self.bind(scope);
         let (op, tail) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        if matches!(op, "拟发项目" | "回复项目" | "确认发件" | "放弃草稿") {
+            return self.compose(scope, op, tail);
+        }
         if op == "停止监听" {
             if tail.trim().is_empty() {
                 self.current.clear();
@@ -213,14 +221,18 @@ impl Watch {
                 let status = mail::describe(g.state(&tx, false, id)?);
                 format!("项目 {name} #{id} · {status}")
             }
-            "项目发件箱" => format!("项目 {name} · 最近发件\n{}", g.outbox(&tx)?),
+            "项目收件箱" | "项目发件箱" => g.summary(&tx, name, op == "项目收件箱")?,
+            "项目往来" => {
+                let id = content.trim().trim_start_matches('#').parse()?;
+                g.conversation(&tx, name, id)?
+            }
             "撤回项目" => {
                 let id = content.trim().trim_start_matches('#').parse()?;
                 g.withdraw(&tx, id)?;
                 format!("项目 {name} #{id} 已撤回")
             }
             "项目消息" => match g.next(&tx, true)? {
-                Some((id, s)) => format!("项目 {name} #{id}\n{s}"),
+                Some((id, s)) => g.incoming(&tx, name, id, &s)?,
                 None => "暂无新消息".into(),
             },
             "确认项目" => {
@@ -264,14 +276,16 @@ impl Watch {
                 if id.is_none_or(|i| i == sub.last) {
                     return Ok(None);
                 }
-                let found = g.next(&tx, true)?;
+                let found = match g.next(&tx, true)? {
+                    Some((id, s)) => Some((id, g.incoming(&tx, &sub.name, id, &s)?)),
+                    None => None,
+                };
                 tx.commit()?;
                 Ok(found)
             })();
             match result {
-                Ok(Some((id, s))) => {
+                Ok(Some((id, msg))) => {
                     sub.last = id;
-                    let msg = format!("项目 {} #{id}\n{s}", sub.name);
                     self.current.push_back(sub);
                     return Ok(json!({"notice":msg,"reaction":["think","收到项目消息"]}));
                 }
@@ -305,7 +319,7 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
         "ping" => json!({}),
         "tools/list" => {
             let mut list = vec![];
-            for (name, description, props, required, inbound) in [
+            for (name, description, mut props, required, inbound) in [
                 (
                     "servant_send",
                     "Send only explicitly requested text to the paired pet (4096 UTF-8 bytes). Use a fresh 32-hex requestId per message and reuse it for retries.",
@@ -335,6 +349,10 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
                     false,
                 ),
             ] {
+                if name == "servant_send" && g.mode == "both" {
+                    props["replyTo"] = json!({"type":"integer","minimum":1,
+                        "description":"Optional ID previously fetched via servant_next on this grant. Only link a reply when explicitly requested. Does not acknowledge the original."});
+                }
                 if g.check(inbound).is_ok() {
                     list.push(json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}))
                 }
@@ -348,7 +366,7 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
                 Some("servant_send")
                     if args
                         .keys()
-                        .all(|key| matches!(key.as_str(), "text" | "requestId")) =>
+                        .all(|key| matches!(key.as_str(), "text" | "requestId" | "replyTo")) =>
                 {
                     let key = args
                         .get("requestId")
@@ -359,6 +377,7 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
                         true,
                         p["arguments"]["text"].as_str().context("text")?,
                         key,
+                        reply::target(&p["arguments"])?,
                     )?;
                     json!({"queued":id,"replay":replay,"state":g.state(&tx,true,id)?})
                 }
@@ -367,7 +386,7 @@ fn request(db: &Connection, digest: &str, req: &Value) -> Result<Value> {
                     json!({"status":g.status(&tx,true,id)?,"state":g.state(&tx,true,id)?})
                 }
                 Some("servant_next") if args.is_empty() => {
-                    json!({"message":g.next(&tx,false)?.map(|(id,body)|json!({"id":id,"body":body}))})
+                    json!({"message":g.deliver(&tx)?})
                 }
                 Some("servant_ack") if args.len() == 1 => {
                     g.ack(&tx, false, p["arguments"]["id"].as_i64().context("id")?)?;

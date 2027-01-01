@@ -99,6 +99,29 @@ def run(host, role, peer):
         proc.stderr.close()
 
 
+def send_threaded(broker,scope,peer):
+    import re
+    client=Rpc(broker,['--stdio'])
+    try:
+        client.rpc('initialize',protocol=1,instance='result-review',mode='live',
+                   grants=['presentation.suggest','command.explicit','actor.scope'])
+        parent='SYNTHETIC_PARENT_'+scope
+        preview=client.command('拟发项目 result-fixture | '+parent,scope)['notice']
+        code,=re.findall(r"/tools 确认发件 result-fixture \| ([A-F0-9]{12})\n取消用",preview)
+        assert peer.tool('servant_next')['message'] is None
+        submitted=client.command('确认发件 result-fixture | '+code,scope)['notice']
+        origin=peer.tool('servant_next')['message']
+        assert origin['body']==parent and '#'+str(origin['id']) in submitted
+        peer.tool('servant_ack',id=origin['id'])
+        event=peer.tool('servant_send',text=BODY,replyTo=origin['id'])
+        summary=client.command('项目往来 result-fixture | #'+str(origin['id']),scope)['notice']
+        assert '保留 2 条' in summary and 'SYNTHETIC_PARENT_' not in summary and 'TRAY_' not in summary
+        assert peer.tool('servant_status',id=event['queued'])['state']=='waiting'
+        return event
+    finally:
+        client.close()
+
+
 def exercise(tmp):
     root=Path(tmp)
     os.environ['LOCALAPPDATA']=tmp
@@ -143,12 +166,15 @@ def exercise(tmp):
     broker=root/'tools/dist/servant-tools.exe'
     for role in ['whale','maple']:
         scope=role+'/fixture'
-        grant=subprocess.check_output([broker,'--grant-project',scope,'result-fixture','in'],timeout=10,encoding='ascii').strip()
+        grant=subprocess.check_output([broker,'--grant-project',scope,'result-fixture','both' if '--threads' in sys.argv else 'in'],timeout=10,encoding='ascii').strip()
         peer=Rpc(broker,['--project-mcp'],{**os.environ,'SERVANT_PROJECT_KEY':grant})
         try:
             peer.rpc('initialize',protocolVersion='2025-06-18')
-            event=peer.tool('servant_send',text=BODY)
+            event=send_threaded(broker,scope,peer) if '--threads' in sys.argv else peer.tool('servant_send',text=BODY)
             run(host,role,peer)
+            if '--threads' in sys.argv:
+                assert peer.tool('servant_next')['message'] is None
+                print('PASS draft, delivery and threaded native result with no automatic reply',role)
             # Reading and clearing the temporary view do not acknowledge the original message.
             assert peer.tool('servant_status',id=event['queued'])['state']=='taken'
             assert not list(root.rglob('*.docx'))
