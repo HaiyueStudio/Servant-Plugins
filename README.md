@@ -8,10 +8,24 @@
 | [@servant/avatar-whale](avatars/whale) | haiyue.whale | 小鲸 |
 | [@servant/avatar-maple](avatars/maple) | haiyue.maple | 小枫 |
 | [@servant/avatar-swordsman](avatars/swordsman) | haiyue.swordsman | 凛 |
-| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、独立原生游戏潮汐救援、11 个开发套件和 1 个提供方 |
+| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、两个独立原生驱动（潮汐救援、谷外之光）、11 个开发套件和 1 个提供方 |
 | [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议及 game.session 测试客户端 |
 
-## P04 在线安装
+## P05 独立插件开发与迭代
+
+[开发向导、迁移范围与发布验收](P05.md) · [验收记录](P05-acceptance.md)
+
+安装最新版陪玩扩展后，在桌宠中使用以下指令。
+
+```text
+/play 安装游戏 valley-of-light
+/play 自迭代游戏 谷外之光
+/play 陪我玩谷外之光
+```
+
+开发者可运行 `npm run wizard` 创建独立 Rust 驱动，或从可信游戏规则生成候选。旧 SDK 可从 capabilities/game-companion/tools/pack-game-sdk.ps1 导出。
+
+## 在线安装
 
 正式源为 [Servant-Plugins 的 GitHub Releases](https://github.com/HaiyueStudio/Servant-Plugins/releases)。仓库为私有，需有读取权限。请使用 Windows x64、WebView2、PowerShell 7.4+ 和已登录的 Git Credential Manager。请从可信的仓库检出目录运行以下命令。
 
@@ -109,7 +123,7 @@ npm run check:games
 
 ```powershell
 npm run version:plugin -- @servant/avatar-whale 1.0.1
-npm run version:plugin -- @servant/game-companion 0.43.1
+npm run version:plugin -- @servant/game-companion 0.44.1
 npm run version:plugin -- @servant/game-pong 1.1.1
 ```
 
