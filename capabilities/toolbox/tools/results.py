@@ -54,12 +54,12 @@ def capture(process, handle, label):
         user.ReleaseDC(hwnd,window)
 
 
-def run(host, role, peer):
+def run(host, role, peer, gallery):
     args=[host,'--results-test']
     if role=='maple':
         args.append('--maple')
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf-8')
-    watchdog=Timer(52 if '--export' in sys.argv else 30,proc.kill)
+    watchdog=Timer(140 if gallery else 52 if '--export' in sys.argv else 30,proc.kill)
     watchdog.start()
     try:
         expected=['bubble','panel']
@@ -69,25 +69,33 @@ def run(host, role, peer):
             expected.append('report')
         if '--inbox' in sys.argv:
             expected.append('inbox')
+        if gallery:
+            expected.append('game')
         pending=None
         labels=[]
         passed=False
         for line in proc.stdout:
-            if line.startswith('RESULT_VIEW '):
+            if line.startswith('GALLERY_FRAME ') and gallery:
+                gallery.presented(role,json.loads(line.partition(' ')[2]))
+            elif line.startswith('RESULT_VIEW '):
                 _, label, handle = line.split()
                 assert label in expected
                 labels.append(label)
                 if '--screens' in sys.argv:
                     capture(proc,int(handle),role+'-'+label)
+                if gallery and label in ('review','report','game'):
+                    gallery.start(role,label)
                 if label=='report' and '--inbox' in sys.argv:
                     pending=peer.tool('servant_send',text='PRIVATE_INBOX /tools 文档 TRAY_DO_NOT_RUN | private')['queued']
             elif line.startswith('PASS native results actor='+role):
                 passed=True
                 print(line.strip(),flush=True)
-            elif 'window ' in line:
+            elif 'window ' in line or line.startswith('PASS live game'):
                 print(line.strip(),flush=True)
         result=proc.wait(4)
-        assert result==0, proc.stderr.read()[-1000:]
+        assert result==0, (proc.stderr.read()[-1000:],gallery.progress if gallery else None)
+        if gallery:
+            gallery.finish(role)
         assert passed and labels==expected
         if '--inbox' in sys.argv:
             assert pending and peer.tool('servant_status',id=pending)['state']=='waiting'
@@ -158,6 +166,10 @@ def exercise(tmp):
     root=Path(tmp)
     os.environ['LOCALAPPDATA']=tmp
     (root/'fixture-only').touch()
+    if '--gallery' in sys.argv:
+        for flag in ['--export','--inbox','--threads']:
+            if flag not in sys.argv:
+                sys.argv.append(flag)
     if '--export' in sys.argv:
         (root/'with-export').touch()
     if '--inbox' in sys.argv:
@@ -197,15 +209,21 @@ def exercise(tmp):
             p=subprocess.run([host,*args],capture_output=True,timeout=22,encoding='utf-8')
             assert p.returncode==0 and 'PASS' in p.stdout,(args,p.stderr[-600:])
             print('PASS offline regression',' '.join(args),flush=True)
+    gallery=None
+    if '--gallery' in sys.argv:
+        from gallery_live import Live
+        gallery=Live(host,index)
     broker=root/'tools/dist/servant-tools.exe'
     for role in ['whale','maple']:
+        if gallery:
+            gallery.prepare(role)
         scope=role+'/fixture'
         grant=subprocess.check_output([broker,'--grant-project',scope,'result-fixture','both' if '--threads' in sys.argv else 'in'],timeout=10,encoding='ascii').strip()
         peer=Rpc(broker,['--project-mcp'],{**os.environ,'SERVANT_PROJECT_KEY':grant})
         try:
             peer.rpc('initialize',protocolVersion='2025-06-18')
             event=send_threaded(broker,scope,peer) if '--threads' in sys.argv else peer.tool('servant_send',text=BODY)
-            run(host,role,peer)
+            run(host,role,peer,gallery)
             if '--threads' in sys.argv:
                 assert peer.tool('servant_next')['message'] is None
                 print('PASS draft, delivery and threaded native result with no automatic reply',role)

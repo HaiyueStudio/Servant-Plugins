@@ -268,7 +268,7 @@ function Show-AppearanceGallery {
             if($result.gallery_api -ne 1 -or $result.revision -cnotmatch '^[a-f0-9]{64}$'){throw '请使用支持动作预览的新版宿主。'}
             $ctx.Registry=$result
             Set-Notice $(if($op -eq 'Status'){'选择动作可查看实际播放节奏。拖动时间轴逐帧检查。'}else{
-                '已保存。桌宠运行中请在「形象插件」菜单刷新，或下次启动时生效。'
+                '已保存。新版桌宠会自动同步。若正在试穿，请先结束预览。旧版可从「形象插件」菜单刷新。'
             })
             Start-Preview
         }
