@@ -73,6 +73,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | window.inspect、window.invoke | ticket | message 返回控件信息或执行摘要，data 为空 |
 | window.fill、window.form | ticket | data.verified 为核对完成的输入框数量，data.submitted 为 false |
 | window.check、window.select | ticket | 复选框或单选下拉框，返回 changed、verified、submitted |
+| window.plan | ticket | 同一窗口核对并执行 1–6 个已授权步骤，返回 verified、changed、steps、submitted |
 
 ### 设置复选框与下拉项
 
@@ -95,6 +96,30 @@ export async function setReviewedChoice(installation, scope, ticket) {
 - 两项操作均为 interact，取消方式为 none。未启动前可以取消调用。任务开始后等待结束。核对成功只返回 `changed`、`verified` 和 `submitted` 三个布尔字段，未附带标题、名称、选项或原值。submitted 为 false 仅表示工具未点击提交。
 - 若工具已尝试操作而无法确认结果，JSONL 返回 `ok=false` 和 `error.code=unverified`，Node SDK 抛出同码 ToolError。多项填表也会在部分写入后核对失败时返回此错误，并保留已尝试项数。超时、连接中断和未知错误同样可能发生在写入之后。请让用户核实实际状态，不能盲目重试。
 - `npm run check:choices` 运行受控表单和真实宿主，测试本地选取、预检、授权、不同客户端并发及控件联动。测试不枚举用户的窗口。
+
+### 组合填表
+
+0.17.0 新增独立权限 `window.plan`。这项权限本身不开放单独勾选、下拉选择或按钮调用。请求只能传入窗口助手生成且已绑定同一档案和项目的单次授权码，不传窗口句柄、步骤、旧值或目标值。调用前先核对安装来源、哈希和账号范围。作用域是本机调用方提供的标识，无法隔离同一 Windows 用户下的恶意程序。
+
+~~~js
+await withToolbox({executable, sha256, scope, allow: ['window.plan']}, async ({call}) => {
+  try {
+    const {data} = await call('window.plan', {ticket});
+    return data.steps.map((s, i) => [i + 1, s === 'changed' ? '已更改' : '原已满足']);
+  } catch (error) {
+    if (error.progress) {
+      const {conflict, attempted, unstarted} = error.progress;
+      console.warn(`请核查第 ${conflict} 步。尝试更改 ${attempted} 项，未开始 ${unstarted} 步。`);
+    }
+    throw error;
+  }
+});
+~~~
+
+- 成功时 `verified` 是最终核对通过的总步数，`changed` 是实际执行更改的步数。按顺序返回 `steps` 数组，每项是 `changed` 或 `unchanged`。`submitted=false` 只表示工具未点击提交。
+- 逐项核对时检测到冲突，JSONL 的 `error.progress` 和新版 Node SDK 的 `ToolError.progress` 提供五个计数。total 是计划长度，conflict 是检测到异常的步骤编号，从 1 开始，可能是联动影响到的其他步骤。completed 是先前通过核对的前缀长度，原已符合的步骤也计入。attempted 是尝试变更的数量，包含结果不确定的变更。unstarted 是尚未开始执行的步数。各计数有交集，不可相加推断最终状态。
+- 尝试变更后出现冲突返回 `unverified`，写入前冲突返回 `tool_error`。授权失败、超时或进程中断等场景可能没有进度。任务开始后不支持取消。请提示用户检查实际结果，不能自动重试、提交或回滚。报告只包含计数，不附带控件名和内容。
+- `npm run check:plans` 使用独立窗口和临时目录验收交互、桌宠、SDK、角色项目隔离、并发、联动冲突及六步边界。
 
 ### 新建图表与授权导出
 

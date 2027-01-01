@@ -15,6 +15,8 @@ fn main() {
                 "apps\\Choice.cs",
                 "apps\\ChoicePicker.cs",
                 "apps\\FormFill.cs",
+                "apps\\Plan.cs",
+                "apps\\PlanEditor.cs",
                 "apps\\Region.cs",
                 "apps\\Privacy.cs",
             ],

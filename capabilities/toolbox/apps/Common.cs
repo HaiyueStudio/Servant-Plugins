@@ -23,7 +23,7 @@ internal static partial class App {
     static TextBox ScopeField(Form f,int y){
         Place(f,new Label(),24,y+4,134,28,"限定桌宠范围");
         var field=Place(f,new TextBox{AccessibleName="限定桌宠范围",MaxLength=1024},164,y,430,30,"");
-        Place(f,new Label(),24,y+37,574,44,"可粘贴 /tools 当前范围 的完整结果。留空时任何持码的档案都可用。");
+        Place(f,new Label{AccessibleName="范围说明"},24,y+37,574,44,"可粘贴 /tools 当前范围 的完整结果。留空时任何持码的档案都可用。");
         return field;
     }
     static byte[] BoundPurpose<T>(string scope,string token){
@@ -105,10 +105,12 @@ internal static partial class App {
         internal UnverifiedAction(string description):base(description){}
         internal UnverifiedAction():base("已尝试操作，无法核对最终状态。请检查目标应用，不要自动重试。"){}
     }
+    static object FailureProgress {get;set;}
     static void Respond(bool ok,string msg,bool uncertain=false) {
         var writer=new JavaScriptSerializer {MaxJsonLength=131072,RecursionLimit=8};
         var result=new Dictionary<string,object>{{"ok",ok},{"message",msg},{"data",ok?ReplyData:null}};
         if(uncertain)result.Add("uncertain",true);
+        if(!ok&&FailureProgress!=null)result.Add("progress",FailureProgress);
         var data=Utf8.GetBytes(writer.Serialize(result)+"\n");
         try{using(var s=Console.OpenStandardOutput())s.Write(data,0,data.Length);}
         catch(IOException){} // The caller may already have ended the session.

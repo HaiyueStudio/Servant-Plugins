@@ -26,7 +26,7 @@ internal static partial class App {
             return BitConverter.ToString(hash.ComputeHash(Utf8.GetBytes(Json.Serialize(value)))).Replace("-","");
     }
     sealed class Choice {
-        internal string identity,seal;
+        internal string identity,seal,state;
         internal bool desired;
         internal Action apply;
         internal Func<bool> unchanged;
@@ -71,7 +71,9 @@ internal static partial class App {
         return children;
     }
     static Choice ReadChoice(Ticket t,string op){
-        var parts=ParseChoice(op,t.Args);
+        return ReadChoice(t,op,ParseChoice(op,t.Args));
+    }
+    static Choice ReadChoice(Ticket t,string op,string[] parts){
         var el=LocateChoice(t,op,parts[0]);
         var details=ChoiceIdentity(el);
         var choice=new Choice();
@@ -87,6 +89,7 @@ internal static partial class App {
             current=(int)value;
             choice.identity=DigestChoice(new{op,parts,details});
             choice.desired=(value==ToggleState.On)==(parts[1]=="选中");
+            choice.state=value==ToggleState.On?"on":"off";
             choice.unchanged=()=>toggle.Current.ToggleState==value;
             choice.apply=toggle.Toggle;
         }else{
@@ -126,6 +129,7 @@ internal static partial class App {
                 return current<0?now.Length==0:now.Length==1&&Automation.Compare(now[0],children[current]);
             };
             choice.desired=current==target;
+            choice.state=current<0?"none":"chosen";
         }
         choice.seal=(choice.desired?"same.":"set.")+DigestChoice(new{choice.identity,current});
         t.Check();
@@ -149,6 +153,9 @@ internal static partial class App {
         // for the same window must not race between our read and Toggle().
         // This does not serialize the user or other automation programs.
         if(t.Op.StartsWith("review-"))return ResolveChoice(t,true);
+        return WithWindowLock(t,()=>ResolveChoice(t,false));
+    }
+    static string WithWindowLock(Ticket t,Func<string> action){
         string key=@"Local\ServantChoice_"+DigestChoice(new{t.Pid,t.Start,t.Window});
         using(var gate=new System.Threading.Mutex(false,key)){
             bool held=false;
@@ -159,7 +166,7 @@ internal static partial class App {
                     throw new ChoiceProblem("上次操作意外结束。请先检查状态并重新授权。");
                 }
                 if(!held)throw new ChoiceProblem("该窗口正在核对其他操作，本次未执行。");
-                return ResolveChoice(t,false);
+                return action();
             }finally{if(held)gate.ReleaseMutex();}
         }
     }

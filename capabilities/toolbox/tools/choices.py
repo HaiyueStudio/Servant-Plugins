@@ -26,7 +26,7 @@ def install(root):
     shutil.copyfile(BASE.parents[2]/'Servant/target/release/haiyue-pet.exe', root/'HaiyuePet.exe')
     subprocess.run(['pwsh','-NoProfile','-File',root/'tools/tools/register.ps1','Install'], check=True, timeout=20)
     lib=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319'
-    sources=[BASE/'apps'/(n+'.cs') for n in ('Common','Recent','RecentForm','Window','Movie','FormFill','Choice','ChoicePicker','Region','Privacy')]
+    sources=[BASE/'apps'/(n+'.cs') for n in ('Common','Recent','RecentForm','Window','Movie','FormFill','Plan','PlanEditor','Choice','ChoicePicker','Region','Privacy')]
     subprocess.run([lib/'csc.exe','/nologo','/codepage:65001','/target:exe','/platform:x64',
                     '/main:ChoiceFixture','/out:'+str(root/'only-sample.exe'),'/lib:'+str(lib/'WPF'),
                     '/r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,'
@@ -51,7 +51,12 @@ def sample(root):
             state=data.get('state',data)
             assert not state.get('open') and not state.get('submits'), 'unexpected expansion or submission'
             if data.get('prompt'):
-                assert args in data['prompt'] and 'Servant synthetic choices' in data['prompt']
+                assert 'Servant synthetic choices' in data['prompt']
+                if op=='plan':
+                    for step in args.split('；'):
+                        assert ' | '.join(cell.strip() for cell in step.split('|')) in data['prompt']
+                else:
+                    assert args in data['prompt']
                 if mode=='issue':
                     assert actor in data['prompt']
             return data
@@ -71,13 +76,13 @@ def sample(root):
 
 def grant(ui,op,args,actor=WHALE):
     response=ui(op,args,actor=actor)
-    label='设置勾选' if op=='check' else '下拉选择'
+    label={'plan':'组合填表','check':'设置勾选','select':'下拉选择'}[op]
     assert response['prompt'] and re.fullmatch('/tools '+label+' [0-9A-F]{32}',response['text']),response['text']
     return response['text'].split()[-1]
 
 
 def call(api,op,ticket):
-    response=finish(api,start(api,'window.'+op,ticket=ticket))
+    response=finish(api,start(api,'window.'+op,ticket=ticket),timeout=19 if op=='plan' else 9)
     assert 'SYNTH_PRIVATE' not in str(response)
     return response
 

@@ -259,6 +259,14 @@ pub const TOOLS: &[Tool] = &[
         "interact",
         "按确切名称选择已授权的单选下拉项并核对"
     ),
+    tool!(
+        "Window",
+        "plan",
+        ["组合填表"],
+        Ticket,
+        "interact",
+        "按已核对的步骤填写文本、勾选和选择下拉项，遇变化停止，不点击提交"
+    ),
 ];
 
 #[derive(Deserialize)]
@@ -311,6 +319,9 @@ impl Tool {
     pub fn timeout_ms(&self) -> u64 {
         match self.op {
             "record" => 35000,
+            // UI Automation crosses process boundaries. Six changes can
+            // require over 80 individual control inspections on a valid plan.
+            "plan" => 16000,
             "checklist" => 14000,
             _ => 7000,
         }

@@ -10,7 +10,7 @@ internal static partial class App {
     // Local-only discovery. The host has no command or JSONL tool for these
     // operations. The one-use ticket binds each read to one selected window.
     static bool PickerOp(string op){
-        return op=="names-check"||op=="names-select"||op=="options-select";
+        return op=="names-fill"||op=="names-check"||op=="names-select"||op=="options-select";
     }
     static bool Pickable(string label){
         return ChoiceLabel(label)&&!label.Contains("|")&&!label.Contains("｜");
@@ -31,7 +31,7 @@ internal static partial class App {
                 }
             }else{
                 bool check=t.Op=="names-check";
-                var kind=check?ControlType.CheckBox:ControlType.ComboBox;
+                var kind=t.Op=="names-fill"?ControlType.Edit:check?ControlType.CheckBox:ControlType.ComboBox;
                 var root=AutomationElement.FromHandle(t.Check());
                 var elements=root.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,kind));
                 if(elements.Count>100)throw new ChoiceProblem("当前窗口同类控件超过 100 个。");
@@ -39,7 +39,10 @@ internal static partial class App {
                     var c=item.Current;
                     if(c.ProcessId!=t.Pid||c.IsPassword||!c.IsEnabled||c.IsOffscreen||!Pickable(c.Name))continue;
                     object pattern;
-                    if(check){
+                    if(kind==ControlType.Edit){
+                        if(!item.TryGetCurrentPattern(ValuePattern.Pattern,out pattern)||
+                            ((ValuePattern)pattern).Current.IsReadOnly)continue;
+                    }else if(check){
                         if(!item.TryGetCurrentPattern(TogglePattern.Pattern,out pattern)||
                             ((TogglePattern)pattern).Current.ToggleState==ToggleState.Indeterminate)continue;
                     }else if(item.TryGetCurrentPattern(ValuePattern.Pattern,out pattern))continue;

@@ -139,6 +139,16 @@ impl Connection {
         let mut result = match done.worker.take().unwrap().join() {
             Ok(Ok(reply)) => json!({"v":1,"ok":true,"message":reply.message,"data":reply.data}),
             Ok(Err(e)) => match e.downcast_ref::<Stopped>() {
+                Some(Stopped::Plan(_, progress)) => {
+                    let code = if progress.attempted > 0 {
+                        "unverified"
+                    } else {
+                        "tool_error"
+                    };
+                    let mut response = error(code, &e.to_string());
+                    response["error"]["progress"] = json!(progress);
+                    response
+                }
                 Some(Stopped::Unverified(_)) => error("unverified", &e.to_string()),
                 Some(Stopped::Timeout) => error("timeout", "执行超时，请检查已执行的操作"),
                 Some(Stopped::Cancelled) => error("cancelled", "工具任务已取消"),

@@ -8,10 +8,11 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {createInterface} from 'node:readline';
 
 export class ToolError extends Error {
-  constructor(code, message) {
+  constructor(code, message, progress) {
     super(message);
     this.name = 'ToolError';
     this.code = code;
+    if (progress !== undefined) this.progress = Object.freeze({...progress});
   }
 }
 
@@ -67,7 +68,7 @@ export async function withToolbox({executable, sha256, scope, allow}, run) {
       }
       const out = JSON.parse(reply.value);
       if (out.v !== 1 || typeof out.ok !== 'boolean') throw new ToolError('protocol','版本或返回格式有误');
-      if (!out.ok) throw new ToolError(out.error.code, out.error.message);
+      if (!out.ok) throw new ToolError(out.error.code, out.error.message, out.error.progress);
       return out;
     } finally {
       clearTimeout(timer);

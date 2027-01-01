@@ -31,8 +31,8 @@ internal static partial class App {
         try{SetProcessDpiAwarenessContext(new IntPtr(-4));}
         catch(EntryPointNotFoundException){SetProcessDPIAware();}
     }
-    static readonly string[] actions={"capture","record","inspect","invoke","fill","form","check","select"};
-    static readonly string[] labels={"截图","录屏","查看控件","点击","填写","填表","设置勾选","下拉选择"};
+    static readonly string[] actions={"capture","record","inspect","invoke","fill","form","check","select","plan"};
+    static readonly string[] labels={"截图","录屏","查看控件","点击","填写","填表","设置勾选","下拉选择","组合填表"};
     static string Title(IntPtr h){
         var text=new StringBuilder(512);
         int n=GetWindowText(h,text,text.Capacity);
@@ -81,13 +81,14 @@ internal static partial class App {
             VerifyLayout(target,h);
             MasksFor(target,new Size(target.Layout[0],target.Layout[1]));
         }
-        if(IsChoice(op)&&String.IsNullOrEmpty(target.ChoiceSeal))throw new InvalidOperationException("请先核对控件状态。");
+        if(op=="plan"&&String.IsNullOrWhiteSpace(scope))throw new InvalidDataException("组合填表必须限定范围。");
+        if((IsChoice(op)||op=="plan")&&String.IsNullOrEmpty(target.ChoiceSeal))throw new InvalidOperationException("请先核对控件状态。");
         target.Op=ExpectedOp(target,op);target.Args=args.Trim();
         return IssueScoped(target,scope);
     }
     static string Perform(string op,string arg,string scope){
         DpiAware();
-        if((!actions.Contains(op)&&!PickerOp(op)&&op!="review-check"&&op!="review-select")||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
+        if((!actions.Contains(op)&&!PickerOp(op)&&op!="review-check"&&op!="review-select"&&op!="review-plan")||arg.Length!=32||!arg.All(Uri.IsHexDigit))throw new InvalidDataException("请从窗口助手复制本次授权指令。");
         Ticket t=RedeemOnce<Ticket>(arg,scope);
         if(t.Op!=ExpectedOp(t,op))throw new InvalidOperationException("授权动作不符。");
         t.Op=op;
@@ -145,7 +146,14 @@ internal static partial class App {
                 frames==seconds*fps?"":"提前停止，",frames/(double)fps,frames,fps,MaskNote(t),file);
         }
         if(PickerOp(t.Op))return DiscoverChoices(t);
+        if(t.Op=="review-plan")return ReviewPlan(t);
+        if(t.Op=="plan")return WithWindowLock(t,()=>ExecutePlan(t));
         if(IsChoice(t.Op)||t.Op.StartsWith("review-"))return ExecuteChoice(t);
+        if(t.Op=="inspect")return AccessControls(t);
+        return WithWindowLock(t,()=>AccessControls(t));
+    }
+    static string AccessControls(Ticket t){
+        var h=t.Check();
         var root=AutomationElement.FromHandle(h);
         var controls=root.FindAll(TreeScope.Descendants,new OrCondition(
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
@@ -223,9 +231,9 @@ internal static partial class App {
                 var read=p.StandardOutput.ReadToEndAsync();
                 p.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
                 p.StandardInput.Close();
-                if(!p.WaitForExit(op=="record"?35000:6000)){
+                if(!p.WaitForExit(op=="record"?35000:op=="plan"?15000:6000)){
                     p.Kill();
-                    if(IsChoice(op)||op=="fill"||op=="form"||op=="invoke")throw new UnverifiedAction();
+                    if(IsChoice(op)||op=="plan"||op=="fill"||op=="form"||op=="invoke")throw new UnverifiedAction();
                     throw new TimeoutException("目标应用响应超时，已终止本次工具。");
                 }
                 if(!read.Wait(1500))throw new TimeoutException("工具结果未送达。");
@@ -256,6 +264,8 @@ internal static partial class App {
         var f=Panel("窗口助手",617);
         ResultsButton(f,448);
         var binding=ScopeField(f,532);
+        var scopeHelp=f.Controls.OfType<Label>().Single(item=>item.AccessibleName=="范围说明");
+        string optionalScope=scopeHelp.Text;
         var windows=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,66,456,31,"");
         var refresh=ButtonAt(f,"刷新",494,61,100);
         refresh.Click+=(o,e)=>{
@@ -284,7 +294,8 @@ internal static partial class App {
             duration.Visible=durationLabel.Visible=fps.Visible=fpsLabel.Visible=recording;
             help.Text=new[]{"仅保存所选窗口，不捕获整个桌面。","时长 1–30 秒，每秒 4–15 帧。录制时可停止，保留已录画面。","读取可用的按钮、输入框、复选框和下拉框名称，不读取内容。","请输入唯一的按钮名。请检查点击的后果。","输入 控件名 | 内容，将替换该输入框已有文本。","输入 姓名 | 小鲸；城市 | 杭州。最多 6 项，逐项核对，不提交。",
                 "输入 复选框名 | 选中 或 复选框名 | 取消。先核对当前状态，不重复切换。",
-                "输入 下拉框名 | 选项名。核对选项和现态，仅支持收起的不可输入单选框。"}[ops.SelectedIndex];
+                "输入 下拉框名 | 选项名。核对选项和现态，仅支持收起的不可输入单选框。",
+                "填写|姓名|小鲸；勾选|提醒|选中；选择|频率|每周。确认前会在本机读取所列控件现态，勿填写敏感信息。"}[ops.SelectedIndex];
         };
         var result=Place(f,new TextBox{ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical},24,377,570,113,"");
         Place(f,new Label(),24,498,575,33,"指令仅可使用一次，2 分钟后失效。录制时可输入 /tools 停止录屏。");
@@ -304,6 +315,7 @@ internal static partial class App {
         var crop=ButtonAt(f,"选区与遮挡",24,211,122);
         var reset=ButtonAt(f,"重置范围",155,211,122);
         var choose=ButtonAt(f,"选取控件",24,211,135);
+        var editPlan=ButtonAt(f,"编辑步骤",24,211,135);
         var hint=Place(f,new Label(),174,218,420,45,"可从所选窗口读取名称。选取后仍需确认操作。");
         var selection=Place(f,new Label(),291,218,305,42,"");
         var clock=new Stopwatch();
@@ -317,9 +329,15 @@ internal static partial class App {
             var chosen=windows.SelectedItem as Ticket;
             bool enabled=chosen!=null&&ops.SelectedIndex<=1;
             bool picking=ops.SelectedIndex>=0&&IsChoice(actions[ops.SelectedIndex]);
-            choose.Visible=hint.Visible=picking;
+            bool planning=ops.SelectedIndex>=0&&actions[ops.SelectedIndex]=="plan";
+            scopeHelp.Text=planning?"组合填表授权必须粘贴 /tools 当前范围 的结果。直接执行无需填写。":optionalScope;
+            choose.Visible=picking;
+            editPlan.Visible=planning;
+            editPlan.Enabled=planning&&chosen!=null&&!running;
+            hint.Visible=picking||planning;
+            hint.Text=planning?"可组合 1–6 项。授权给桌宠时，请先填写下方的档案范围。":"可从所选窗口读取名称。选取后仍需确认操作。";
             choose.Enabled=picking&&!running&&chosen!=null;
-            crop.Visible=reset.Visible=selection.Visible=!picking;
+            crop.Visible=reset.Visible=selection.Visible=!picking&&!planning;
             crop.Enabled=enabled&&!running;
             reset.Enabled=enabled&&!running&&chosen.Area!=null;
             selection.Text=!enabled?"":chosen.Area==null?"捕获范围    整个窗口":
@@ -335,8 +353,20 @@ internal static partial class App {
                 }
             }
         };
+        editPlan.Click+=(o,e)=>{
+            var t=windows.SelectedItem as Ticket;
+            if(t==null||running||actions[ops.SelectedIndex]!="plan")return;
+            try{
+                using(var editor=PlanEditor(t.Copy(),details.Text)){
+                    if(editor.ShowDialog(f)==DialogResult.OK){
+                        details.Text=(string)editor.Tag;
+                        status.Text="步骤已带回。核对确认后才会执行或授权。";
+                    }
+                }
+            }catch(Exception ex){status.Text=ex.Message;}
+        };
         windows.SelectedIndexChanged+=(o,e)=>{
-            if(ops.SelectedIndex>=0&&IsChoice(actions[ops.SelectedIndex]))details.Clear();
+            if(ops.SelectedIndex>=0&&(IsChoice(actions[ops.SelectedIndex])||actions[ops.SelectedIndex]=="plan"))details.Clear();
             syncArea();
         };
         ops.SelectedIndexChanged+=(o,e)=>syncArea();
@@ -396,19 +426,29 @@ internal static partial class App {
                     if(ops.SelectedIndex>=3&&t.Name.Any(c=>Char.IsControl(c)||Char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format))
                         throw new InvalidOperationException("窗口标题含控制字符，无法核对。");
                     string prompt="目标窗口 "+t.Name+"   ·   "+t.Pid+"\n"+ops.Text+" "+args;
-                    if(IsChoice(op)){
+                    if(op=="plan"&&b==authorize&&(String.IsNullOrWhiteSpace(scope)||scope=="desktop"||
+                       scope.Trim()!=scope||Utf8.GetByteCount(scope)>512||scope.Any(c=>Char.IsControl(c)||
+                       Char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format||c=='\u2028'||c=='\u2029')))
+                        throw new InvalidOperationException("组合填表需要限定档案。请先粘贴 /tools 当前范围 的完整结果。");
+                    if(IsChoice(op)||op=="plan"){
                         running=true;syncArea();
                         t=t.Copy();
                         foreach(var c in new Control[]{run,authorize,revoke,ops,refresh,windows,duration,fps,details,binding})c.Enabled=false;
                         status.Text="正在核对控件、选项与当前状态…";
-                        t.ChoiceSeal=await Task.Run(()=>PrepareChoice(t,op,args));
+                        if(op=="plan"){
+                            string summary=await Task.Run(()=>PreparePlan(t,args));
+                            prompt="目标窗口 "+t.Name+"   ·   "+t.Pid+"\n组合填表，按顺序处理\n"+summary+
+                                "\n程序可能自动保存。异常即停止，不撤销已做的更改，不点提交。";
+                        }else{
+                            t.ChoiceSeal=await Task.Run(()=>PrepareChoice(t,op,args));
+                            prompt+=t.ChoiceSeal.StartsWith("same.")?"\n已符合要求。只核对，不更改。":
+                                "\n将变更一次并回读。目标程序可能自动保存或联动其他控件。";
+                        }
                         if(close)return;
-                        prompt+=t.ChoiceSeal.StartsWith("same.")?"\n已符合要求。只核对，不更改。":
-                            "\n将变更一次并回读。目标程序可能自动保存或联动其他控件。";
                         prompt+=b==authorize?"\n授权范围 "+(scope.Length==0?"任意持码档案":scope):"\n由窗口助手直接执行。";
                     }
                     if(ops.SelectedIndex>=3&&!confirm(f,prompt)){status.Text="已取消本次动作。";return;}
-                    string code=Issue(t,op,args,scope);
+                    string code=Issue(t,op,args,op=="plan"&&b==run?"desktop":scope);
                     if(b==authorize){
                         Revoke(lastCode);
                         lastCode=code;

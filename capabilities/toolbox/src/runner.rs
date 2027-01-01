@@ -18,21 +18,47 @@ pub enum Stopped {
     Cancelled,
     Timeout,
     Unverified(String),
+    Plan(String, PlanProgress),
 }
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Cancelled => "已取消工具",
             Self::Timeout => "已中止超时工具，请检查操作是否生效",
-            Self::Unverified(message) => message,
+            Self::Unverified(message) | Self::Plan(message, _) => message,
         })
     }
 }
 impl std::error::Error for Stopped {}
 
+// Only counters can cross the boundary on partial form failure. Never
+// include field names, values, previous states or credentials in an error.
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanProgress {
+    total: u8,
+    conflict: u8,
+    completed: u8,
+    pub attempted: u8,
+    unstarted: u8,
+}
+impl PlanProgress {
+    fn valid(&self, uncertain: bool) -> bool {
+        (1..=6).contains(&self.total)
+            && (1..=self.total).contains(&self.conflict)
+            && self.completed <= self.total
+            && self.unstarted <= self.total - self.completed
+            && self.total - self.completed - self.unstarted <= 1
+            && self.attempted <= self.total - self.unstarted
+            && (self.attempted != 0) == uncertain
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reply {
+    #[serde(default)]
+    progress: Option<PlanProgress>,
     ok: bool,
     #[serde(default)]
     uncertain: bool,
@@ -167,12 +193,49 @@ fn launch(tool: &Tool, scope: &str, arg: &str, cancel: Option<&AtomicBool>) -> R
     let status = status?;
     let bytes = read?;
     ensure!(bytes.len() <= limit as usize, "工具返回过长");
-    let reply: Reply = serde_json::from_slice(&bytes)?;
+    let mut reply: Reply = serde_json::from_slice(&bytes)?;
     ensure!(reply.message.len() <= 16384, "工具摘要过长");
+    if let Some(progress) = reply.progress.take() {
+        ensure!(
+            tool.id() == "window.plan" && !reply.ok && progress.valid(reply.uncertain),
+            "异常步骤报告，请检查实际操作结果"
+        );
+        return Err(Stopped::Plan(reply.message, progress).into());
+    }
     if reply.uncertain {
         return Err(Stopped::Unverified(reply.message).into());
     }
     ensure!(reply.ok, "{}", reply.message);
     ensure!(status.success(), "工具异常退出");
     Ok(reply)
+}
+
+#[test]
+fn form_conflicts_only_report_consistent_counters() {
+    let mut p = PlanProgress {
+        total: 4,
+        conflict: 3,
+        completed: 1,
+        attempted: 2,
+        unstarted: 2,
+    };
+    assert!(p.valid(true));
+    assert!(!p.valid(false));
+    p.unstarted = 3;
+    assert!(!p.valid(true));
+    p.completed = 0;
+    p.attempted = 0;
+    p.unstarted = 4;
+    assert!(p.valid(false));
+    p.conflict = 5;
+    assert!(!p.valid(false));
+    p.total = 255;
+    assert!(!p.valid(false));
+    assert!(
+        serde_json::from_value::<PlanProgress>(json!({
+            "total":1,"conflict":1,"completed":0,"attempted":0,"unstarted":1,
+            "name":"never expose"
+        }))
+        .is_err()
+    );
 }

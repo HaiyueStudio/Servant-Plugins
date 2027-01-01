@@ -59,7 +59,7 @@ try {
             throw "Invalid chart creation metadata for $operation"
         }
     }
-    foreach($operation in 'window.check','window.select'){
+    foreach($operation in 'window.check','window.select','window.plan'){
         $entry=@($inventory.tools|Where-Object id -ceq $operation)
         if($entry.Count -ne 1 -or !$entry[0].oneUseTicket -or $entry[0].effect -cne 'interact' -or
             $entry[0].cancel -cne 'none' -or $entry[0].inputSchema.additionalProperties -or
