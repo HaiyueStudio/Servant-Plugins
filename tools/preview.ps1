@@ -69,6 +69,13 @@ try {
     }
     "Verified tools $catalogVersion, $($inventory.tools.Count) operations, Office and window permissions"
     & "$work/tools/tools/register.ps1" Install
+    $binding=Get-Content -LiteralPath "$env:LOCALAPPDATA/HaiyuePet/extensions/tools.reply" -Raw|ConvertFrom-Json
+    if($binding.id -cne 'tools' -or $binding.api -ne 1 -or $binding.version -cne $catalogVersion -or
+        $binding.sha256 -cne (Get-FileHash -LiteralPath $broker).Hash.ToLowerInvariant() -or
+        ($binding.formats.id -join ',') -cne 'document,checklist'){
+        throw 'Missing or outdated reply export binding'
+    }
+    'Verified DOCX and checklist reply writers'
     & "$work/play/tools/register.ps1" Install
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
     foreach($slug in 'whale-maker','dafeiyu','tide-rescue'){& "$work/play/tools/adapters.ps1" Install $slug}

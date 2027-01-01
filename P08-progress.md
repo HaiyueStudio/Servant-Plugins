@@ -180,3 +180,12 @@
 - npm run check:outputs -- --upgrade 通过两轮，含实际宿主与打包应用、固定摘要的 0.13.0 跨版往返、角色与项目隔离、同码竞争、撤销、过期、同长度改写、链接、损坏索引和并发登记。生成 66 份文件后 64 条记录可分页，原件均保留。check.ps1 -Readers -LegacyWindow 实测合成窗口截图、两份录屏登记及核对、逐帧遮挡、重放拒绝、FFmpeg 读回和旧版拒绝。check:choices、check:tool-api、check:office、check:reading、check:projects、check:exchange、24 项工具箱单测、严格 Clippy、fmt、npm test 39 工作区通过。大肥鱼 2 局与鲸屿制造 5 局的实战图表完成重新定位、摘要和归属核验。日志见 .git/p08-output-{retest,window-final,choices,sdk,office,reading,projects,exchange,lerna,preview}.log。
 - 三款游戏、小鲸和小枫及工具箱的新隔离预览 %LOCALAPPDATA%/Servant-Preview/preview-b34381ef1a/Pet.lnk。未监控私人窗口、向外投递或发布。
 - 下一轮建议把桌宠对话与办公工具做一次用户主动发起的交接。现有内核 conversation.rs 限制普通聊天仅回复文本，继续保留该边界。考虑在本地回复完成后提供显式操作，将选定回复作为纯数据带入工具草稿，预览并人工确认后创建 Word 或待办表。避免将命令样式文字、项目消息、工具结果和旧角色回复当作可执行授权，角色或项目切换后失效。保持宿主通用，具体内容处理仍由插件负责，用两角色离线流式回复和实际文件回读验收。
+
+## 05:20 选中对话回复，核对后生成 Word 或待办表
+
+- 宿主 0.42.0（6ad1523）在完整聊天窗口加入“另存回复”。默认取最后的完整回复，也支持仅取回复内的选区，核验 UTF-16 边界和历史记录。原生编辑页可改标题、删减正文、切换格式、看字节计数。点“核对草稿”后锁定，另点“确认生成”才调用扩展。检查过小鲸编辑和小枫锁定界面，修正锁定时的提示语和更正错误后残留的提示。五分钟过期，取消、关闭或切换清空未提交草稿。若收到其他结果则保留在结果栏，不会替换草稿。
+- 内核独立的 desktop.export/v1 只接收格式、标题、正文、当前范围，格式由 .reply 绑定到已注册扩展，启动前及握手后复核注册与所选格式，进程启动时核对程序摘要。不会自动附加提问、记忆和项目消息，回复本身可能包含敏感内容。队列、普通指令、工具 API 和导出分别授权。工具箱 0.15.0 注册 Word（基础 Markdown）和 Excel（提取未勾选待办）。专用进程只能尝试一次，不接受路径、命令或额外字段。一次确认仅限本次调用，非操作系统沙箱，同 Windows 用户需信任本机程序。回执超时不重试，已生成的文件不会因换角色而删除。
+- check:results -- --export --screens --threads --inbox --regression 在 Dx12 原生窗口用离线流式回答连跑小鲸与小枫，核验取消、重新编辑、锁定后篡改、错角色范围、过期版本绑定、完整回答和局部选区。每人生成一份 DOCX 和三条待办的 XLSX，逐个检查 XML、文字命令与等号不执行、无其他消息、成果索引及摘要。通过两角色打字、气泡、项目关联往来、后台收件计数与鲸屿制造学习报告联调。未连接真人账号。截图限进程自身，位于 capabilities/toolbox/target/result-whale-draft.png 和 result-maple-review.png。
+- check:reply 及 --upgrade 校验真实归档、权限不足、通道混用、重复请求、安装与卸载。固定摘要的 0.14.0 经升级、回退和再升级后能读取同范围新文档记录，旧版注册与残留格式绑定不匹配。check:tool-api、check:outputs -- --upgrade（0.13.0 往返）、两端严格 Clippy、工具箱 fmt、宿主 88 项通过 21 项忽略、工具箱 25 项通过、npm test 39 工作区通过。插件仓 .git/p08-reply-{final,final-protocol,upgrade,sdk,outputs,lerna,preview}.log，宿主 .git/p08-reply-{final-build,tests-final,clippy}.log。
+- 预览脚本增加格式和程序摘要检查。新预览 %LOCALAPPDATA%/Servant-Preview/preview-36bf783404/Pet.lnk，包含小鲸、小枫、工具箱及三款游戏。没有动用户正式配置、监控私人窗口、外发或发布。
+- 下一轮建议针对用户希望与 ChatGPT 项目交互的目标，检查本机项目桥仍需改进的授权体验。当前桌面客户端身份和后台订阅没有受支持的认证路径，不能拿项目别名或窗口标题当作认证。考虑在 Projects.lnk 增加离线连接诊断与授权使用记录（仅计数、方向、时间、连接或拒绝原因，不记录正文、目录和密钥），让用户看清每个授权实际何时被哪个范围用过、是否失效。先查已有功能及兼容性，合成对端联调并做撤销、换角色、重启和旧版回退测试。后面继续加强小鲸小枫形象插件、窗口助手及陪玩学习。

@@ -207,3 +207,9 @@ export async function lastReport(installation, scope) {
 - locate 接受 10 位十六进制成果编号，核对文件大小和 SHA-256 后返回路径。不会启动进程打开成果。不要将返回路径拼接成命令。
 - handoff 的 effect 为 grant，revokehandoff 的 effect 为 revoke。两者分别授权，均接受 id。只在用户明确要求时签发或撤销。oneUseTicket 描述输入是否需要一次性凭证，handoff 生成的凭证属于输出。结果含敏感信息，禁止记录或发给模型。仅供本机 Office 或 Window 桌面窗口手动输入，签发后两分钟有效，仅可接收一次。签发新码或撤销可阻止旧窗口继续操作，不能撤回已显示的信息。过期的凭证文件在后续签发时逐步清理。
 - 同一 Windows 用户下的可信调用方仍可自行选择 scope。工具 API 的范围隔离依赖调用方核实身份，不构成系统用户之间的权限边界。
+
+## 原生宿主回复导出 · 工具箱 0.15.0
+
+这条通道独立于 --tool-api 和项目通信。宿主 0.42.0 的扩展协议见 Servant 仓库 EXTENSIONS.md。安装器验证本地程序后，使用 --export-formats 读取格式，再将注册信息和格式绑定写入 extensions/tools.reply。前台命令和后台统计不能代替导出授权。
+
+宿主仅在用户审阅并确认后启动 --stdio --export-reply。初始化需要完整的 ["reply.explicit","actor.scope","artifact.create"]，调用一次 desktop.export。请求只接受 scope、format、title、body 四个字段。document 对应 office.document，正文最多 40000 个 UTF-8 字节。checklist 对应 flow.checklist，最多 15000 字节。正文只作数据使用，标题禁用半角或全角竖线。成功和校验失败都会消耗该进程的一次尝试。若没有收到有效回执，先通过 office.recent 检查本次范围，禁止自动重试。进程身份与人工授权由受信任宿主保证，不能把本机 JSON-RPC 参数当作认证凭据，也不要把 replay 模式当成只读模拟。

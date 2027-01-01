@@ -59,10 +59,12 @@ def run(host, role, peer):
     if role=='maple':
         args.append('--maple')
     proc = subprocess.Popen(args, stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf-8')
-    watchdog=Timer(30,proc.kill)
+    watchdog=Timer(52 if '--export' in sys.argv else 30,proc.kill)
     watchdog.start()
     try:
         expected=['bubble','panel']
+        if '--export' in sys.argv:
+            expected+=['draft','review']
         if '--report' in sys.argv:
             expected.append('report')
         if '--inbox' in sys.argv:
@@ -122,10 +124,42 @@ def send_threaded(broker,scope,peer):
         client.close()
 
 
+def verify_exports(root,role):
+    from tool_api import key,connect,invoke
+    from xml.etree import ElementTree as ET
+    scope=role+'/fixture'
+    output=root/'HaiyuePet/tools/output'/key(scope)
+    word,=output.glob('*.docx')
+    sheet,=output.glob('*.xlsx')
+    assert len(list(output.iterdir()))==2
+    for file in (word,sheet):
+        with ZipFile(file) as archive:
+            contents='\n'.join(archive.read(f).decode('utf-8-sig') for f in archive.namelist())
+            assert 'INERT_COMMAND' in contents and '继续吧' in contents
+            for forbidden in ['仅保留草稿','TRAY_','PRIVATE_INBOX','NEVER_SAVED','下午该怎么休息','altered','TargetMode="External"','错误|标题']:
+                assert forbidden not in contents,forbidden
+            if file==word:
+                assert ('小鲸' if role=='whale' else '小枫')+'的午后' in contents
+                assert '合成正文' in contents
+            else:
+                xml=ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
+                assert not xml.findall('.//{*}f') and '完成事项' not in contents
+                assert len(xml.findall('.//{*}row'))==4 and '=1+2' in contents and contents.count('继续吧')==1
+    with connect(root,['office.recent','office.locate'],scope) as api:
+        history=invoke(api,'office.recent',format='all')
+        assert history['total']==2 and [r['format'] for r in history['items']]==['xlsx','docx']
+        for row,path in zip(history['items'],[sheet,word]):
+            info=invoke(api,'office.locate',id=row['id'])
+            assert info['path']==str(path) and info['sha256'].lower()==hashlib.sha256(path.read_bytes()).hexdigest()
+    print('PASS approved Word and literal checklist, no other content, two indexed files',role,flush=True)
+
+
 def exercise(tmp):
     root=Path(tmp)
     os.environ['LOCALAPPDATA']=tmp
     (root/'fixture-only').touch()
+    if '--export' in sys.argv:
+        (root/'with-export').touch()
     if '--inbox' in sys.argv:
         if '--report' not in sys.argv:
             sys.argv.append('--report')
@@ -177,8 +211,11 @@ def exercise(tmp):
                 print('PASS draft, delivery and threaded native result with no automatic reply',role)
             # Reading and clearing the temporary view do not acknowledge the original message.
             assert peer.tool('servant_status',id=event['queued'])['state']=='taken'
-            assert not list(root.rglob('*.docx'))
-            print('PASS inert extension notice, original unacknowledged and no file created',role)
+            if '--export' in sys.argv:
+                verify_exports(root,role)
+            else:
+                assert not list(root.rglob('*.docx'))
+                print('PASS inert extension notice, original unacknowledged and no file created',role)
         finally:
             peer.close()
             subprocess.run([broker,'--revoke-project',scope,'result-fixture'],check=True,stdout=subprocess.DEVNULL)
