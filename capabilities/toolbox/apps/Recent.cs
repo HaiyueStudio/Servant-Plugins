@@ -16,24 +16,25 @@ internal static partial class App {
         public long Created {get;set;}
         public string Digest {get;set;}
         public string Gate {get;set;}
-        internal string Id {get{return Name.Substring(16,10);}}
+        internal string Id {get{return (Format=="zip"?"z":"")+Name.Substring(16,10);}}
         internal string Format {get{return Path.GetExtension(Name).Substring(1);}}
         internal string LocalTime {get{return new DateTime(Created,DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture);}}
         internal bool Valid(){
-            return Name!=null && Regex.IsMatch(Name,@"\A[0-9]{8}-[0-9]{6}-[0-9a-f]{10}\.(docx|xlsx|png|avi)\z")
+            return Name!=null && Regex.IsMatch(Name,@"\A[0-9]{8}-[0-9]{6}-[0-9a-f]{10}\.(docx|xlsx|png|avi|zip)\z")
                 && Size>0 && Size<=180*1024*1024 && Created>0 && Created<=DateTime.MaxValue.Ticks
                 && Digest!=null && Regex.IsMatch(Digest,@"\A[0-9A-F]{64}\z");
         }
     }
     const int HistoryLimit=64;
     static string HistoryWarning="";
-    static readonly string[] Formats={"all","docx","xlsx","png","avi"};
+    static readonly string[] Formats={"all","docx","xlsx","png","avi","zip"};
     static string Description(string fmt) {
         switch(fmt){
             case "docx":return "Word 文档";
             case "xlsx":return "Excel 表格";
             case "png":return "截图";
             case "avi":return "录屏";
+            case "zip":return "资料包";
             default:return "全部";
         }
     }
@@ -91,7 +92,8 @@ internal static partial class App {
                 byte[] sealedBytes=new BinaryReader(input).ReadBytes((int)input.Length);
                 var raw=ProtectedData.Unprotect(sealedBytes,HistoryKey(scope),DataProtectionScope.CurrentUser);
                 var rows=Json.Deserialize<List<OutputEntry>>(Utf8.GetString(raw));
-                if(rows==null||rows.Count>HistoryLimit||rows.Any(r=>r==null||!r.Valid())
+                if(rows==null||rows.Count>HistoryLimit||rows.Any(r=>r==null||!r.Valid()
+                    || (r.Format=="zip")!=scope.StartsWith(ZipIndexPrefix,StringComparison.Ordinal))
                     || rows.Select(r=>r.Id).Distinct().Count()!=rows.Count)throw new InvalidDataException();
                 return rows;
             }
@@ -147,7 +149,7 @@ internal static partial class App {
             File.Move(tmp,dest);
             created=false;
             item.Created=DateTime.UtcNow.Ticks;
-            try{RegisterOutput(scope,item);}
+            try{RegisterOutput(ReceiptScope(scope,item.Format),item);}
             catch(Exception){HistoryWarning="文件已保存，未能登记到最近成果。请保留路径。\n";}
             ReplyData=new {path=dest,format=extension.TrimStart('.'),bytes=item.Size};
             return dest;
@@ -161,11 +163,11 @@ internal static partial class App {
         int page=1;
         if(parts.Length<1||parts.Length>2||(parts.Length==2&&(!Int32.TryParse(parts[1],out page)||page<1||page>8)))
             throw new InvalidDataException("页码须为 1 至 8。");
-        var names=new[]{"全部","文档","表格","截图","录屏"};
+        var names=new[]{"全部","文档","表格","截图","录屏","资料包"};
         int idx=Array.IndexOf(names,parts[0]);
         format=idx>=0?Formats[idx]:parts[0];
-        if(!Formats.Contains(format))throw new InvalidDataException("请选择全部、文档、表格、截图或录屏。");
-        var rows=History(scope).Where(r=>format=="all"||format==r.Format).ToArray();
+        if(!Formats.Contains(format))throw new InvalidDataException("请选择全部、文档、表格、截图、录屏或资料包。");
+        var rows=ListedOutputs(scope,format);
         int pages=Math.Max(1,(rows.Length+7)/8);
         if(page>pages)throw new InvalidDataException("此分类只有 "+pages+" 页。");
         var visible=rows.Skip((page-1)*8).Take(8).ToArray();
@@ -178,21 +180,28 @@ internal static partial class App {
             +"\n输入 核对成果 编号 查路径，或 交给桌面 编号。";
     }
     static OutputEntry FindOutput(string scope,string id){
-        if(id==null||!Regex.IsMatch(id,@"\A[0-9a-fA-F]{10}\z"))throw new InvalidDataException("需要 10 位成果编号。");
-        var row=History(scope).SingleOrDefault(r=>String.Equals(r.Id,id,StringComparison.OrdinalIgnoreCase));
+        if(id==null||!Regex.IsMatch(id,@"\A[zZ]?[0-9a-fA-F]{10}\z"))throw new InvalidDataException("需要十位成果编号或带 z 前缀的资料包编号。");
+        var row=History(id.Length==11?ReceiptScope(scope,"zip"):scope).SingleOrDefault(r=>String.Equals(r.Id,id,StringComparison.OrdinalIgnoreCase));
         if(row==null)throw new InvalidDataException("当前范围没有该成果记录。");
         return row;
     }
     static string VerifyOutput(string scope,OutputEntry item) {
+        using(var input=OpenVerified(scope,item))return input.Name;
+    }
+    static FileStream OpenVerified(string scope,OutputEntry item){
+        FileStream input=null;
         try{
             var dir=OutputFolder(scope,false);
             if(dir==null||!item.Valid())throw new InvalidDataException();
             string path=Path.Combine(dir,item.Name);
-            using(var input=SingleFile(path,FileShare.Read)){
-                if(input.Length!=item.Size||FileDigest(input)!=item.Digest)throw new InvalidDataException();
-            }
-            return path;
-        }catch(Exception){throw new InvalidDataException("成果已移动、变更或无法安全读取，请手动确认。");}
+            input=SingleFile(path,FileShare.Read);
+            if(input.Length!=item.Size||FileDigest(input)!=item.Digest)throw new InvalidDataException();
+            input.Position=0;
+            return input;
+        }catch(Exception){
+            if(input!=null)input.Dispose();
+            throw new InvalidDataException("成果已移动、变更或无法安全读取，请手动确认。");
+        }
     }
     sealed class OutputPass {
         public string Scope {get;set;}
@@ -204,7 +213,7 @@ internal static partial class App {
     // Rotate the pending grant at redemption. Even restoring a consumed token
     // under the original name cannot redeem it a second time.
     static void RotatePass(string scope,OutputEntry item,string expected,string next){
-        UpdateHistory(scope,rows=>{
+        UpdateHistory(ReceiptScope(scope,item.Format),rows=>{
             var found=rows.SingleOrDefault(r=>r.Name==item.Name && r.Digest==item.Digest);
             if(found==null || (expected!=null && expected!=found.Gate))
                 throw new InvalidDataException("交接已撤销或被替换。");
@@ -220,6 +229,7 @@ internal static partial class App {
     const string PassScope="Servant.Output.Pass.v1";
     static string OutputOperation(string op,string arg,string scope){
         if(scope=="desktop")throw new InvalidDataException("请从独立应用查看桌面成果。");
+        if(op=="bundle")return SaveBundle(scope,BundleSelection(scope,arg));
         if(op=="recent")return RecentOutputs(scope,arg);
         var item=FindOutput(scope,arg);
         if(op=="revokehandoff"){
@@ -227,6 +237,7 @@ internal static partial class App {
             ReplyData=new {id=item.Id,active=false};
             return "已停止成果 "+item.Id+" 的交接。文件保留，已复制的路径不会撤回。";
         }
+        if(op=="locate"&&item.Format=="zip")return LocateBundle(scope,item);
         string path=VerifyOutput(scope,item);
         if(op=="locate"){
             ReplyData=new {path=path,format=item.Format,bytes=item.Size,sha256=item.Digest,id=item.Id};

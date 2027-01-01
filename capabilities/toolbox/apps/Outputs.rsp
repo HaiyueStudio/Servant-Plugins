@@ -1,0 +1,5 @@
+/r:System.IO.Compression.dll
+apps\Common.cs
+apps\Recent.cs
+apps\RecentForm.cs
+apps\Bundle.cs

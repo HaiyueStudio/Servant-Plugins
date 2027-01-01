@@ -41,6 +41,13 @@ try {
             throw "Invalid tool authorization metadata for $operation"
         }
     }
+    $bundle=@($inventory.tools|Where-Object id -ceq 'office.bundle')
+    if($bundle.Count -ne 1 -or $bundle[0].effect -cne 'copy' -or $bundle[0].oneUseTicket -or
+        $bundle[0].inputSchema.additionalProperties -or ($bundle[0].inputSchema.required -join ',') -cne 'ids' -or
+        $bundle[0].inputSchema.properties.ids.minItems -ne 2 -or $bundle[0].inputSchema.properties.ids.maxItems -ne 8 -or
+        !$bundle[0].inputSchema.properties.ids.uniqueItems){
+        throw 'Invalid bundle permissions or bounds'
+    }
     foreach($operation in 'office.recent','office.locate','office.handoff','office.revokehandoff'){
         $entry=@($inventory.tools|Where-Object id -ceq $operation)
         $required=if($operation -eq 'office.recent'){'format'}else{'id'}

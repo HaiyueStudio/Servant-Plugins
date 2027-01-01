@@ -12,7 +12,7 @@ import tempfile
 from zipfile import ZipFile
 
 import pairing as p
-from tool_api import BASE, key, fixture
+from tool_api import BASE, key, fixture, artifact, connect, invoke, start, finish
 from guides import verify_schema
 from docx import Document
 from openpyxl import load_workbook
@@ -109,6 +109,24 @@ def run(root):
             check_table(item)
     assert len(files())==2 and not files(MAPLE)
 
+    # A separate user action can package the two reviewed copies. No mail
+    # permission is sufficient to run it, and no message is acknowledged.
+    def pack(owner, copies):
+        assert len(copies)==2
+        ids=[path.stem[-10:] for path in copies]
+        with connect(root,['office.bundle'],owner) as api:
+            result=invoke(api,'office.bundle',ids=ids)
+        dest=artifact(root,result,owner)
+        with ZipFile(dest) as package:
+            names=[f'{i:02}-{src.stem[-10:]}{src.suffix}' for i,src in enumerate(copies,1)]
+            assert package.namelist()==names
+            assert all(package.read(name)==src.read_bytes() for name,src in zip(names,copies,strict=True))
+        return result['id']
+    chosen=sorted(files())
+    whale_id=pack(WHALE,chosen)
+    p.probe('核对成果 '+whale_id,'已核对 资料包')
+    assert peer.tool('servant_status',id=mid)['state']=='taken'
+
     row=p.approve(WHALE,'studio','both')
     other=p.approve(MAPLE,'studio','in')
     sender=p.connect(p.profile(row))
@@ -158,6 +176,15 @@ def run(root):
     check_doc(commit(review(one,'文档')),one)
     check_table(commit(review(two,who=MAPLE)+' | 全部',MAPLE),True)
     check_doc(commit(review(two,'文档',MAPLE),MAPLE),two)
+    maple_files=sorted(files(MAPLE))
+    maple_id=pack(MAPLE,maple_files)
+    with connect(root,['office.bundle','office.locate'],MAPLE) as api:
+        denied=finish(api,start(api,'office.bundle',ids=[chosen[0].stem[-10:],maple_files[0].stem[-10:]]))
+        assert not denied['ok'] and 'data' not in denied
+        assert not finish(api,start(api,'office.locate',id=whale_id))['ok']
+        assert len(invoke(api,'office.locate',id=maple_id)['items'])==2
+    assert not any(item['name'].startswith('office.') for item in sender.rpc('tools/list')['tools'])
+    print('PASS local mail copies to explicit ordered ZIP, separate actor, no cross-scope mixing or mailbox capability',flush=True)
     assert sender.tool('servant_next')['message'] is None
     assert all('SYNTH' not in str(p.control('history',**p.mail_ref(r))) for r in [row,other])
     assert sender.tool('servant_status',id=one)['state']=='taken'

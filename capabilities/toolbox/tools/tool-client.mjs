@@ -36,3 +36,28 @@ assert.equal(output.data.format,'docx');
 assert.equal(output.data.bytes,readFileSync(output.data.path).length);
 await assert.rejects(stale('text.tasks',{text:'stale'}),{code:'closed'});
 console.log('PASS Node SDK integrity, scoped discovery, abort, busy, result chaining and disposal');
+
+// Explicitly review the two IDs in this test. A listing grant alone cannot
+// cause copying, and the bundle grant cannot enumerate or transfer files.
+const reviewed=await withToolbox({...config,allow:['office.recent','office.document']},async ({call})=>{
+  await call('office.document',{title:'值班表',body:'测试副本'});
+  const items=(await call('office.recent',{format:'docx'})).data.items;
+  assert.equal(items.length,2);
+  const ids=items.map(item=>item.id);
+  await assert.rejects(call('office.bundle',{ids}),{code:'forbidden'});
+  return ids;
+});
+const bundle=await withToolbox({...config,allow:['office.bundle']},async ({tools,call})=>{
+  assert.equal(tools.length,1);
+  assert.equal(tools[0].inputSchema.properties.ids.maxItems,8);
+  await assert.rejects(call('office.recent',{format:'docx'}),{code:'forbidden'});
+  return (await call('office.bundle',{ids:reviewed})).data;
+});
+assert.equal(bundle.format,'zip');
+assert.match(bundle.id,/^z[0-9a-f]{10}$/);
+const receipt=await withToolbox({...config,allow:['office.locate']},async ({call})=>{
+  return (await call('office.locate',{id:bundle.id})).data;
+});
+assert.deepEqual(receipt.items.map(entry=>entry.id),reviewed);
+assert.equal(receipt.sha256.toLowerCase(),createHash('sha256').update(readFileSync(bundle.path)).digest('hex'));
+console.log('PASS Node SDK ordered bundle, permission separation and verified member list');

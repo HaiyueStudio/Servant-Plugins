@@ -31,13 +31,11 @@ fn main() {
         };
         let status=Command::new(base.join("csc.exe"))
             .args(["/nologo","/utf8output","/optimize+","/target:winexe","/platform:x64","/codepage:65001",
-                "/r:System.Security.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.IO.Compression.dll,System.Xml.Linq.dll",
+                "/r:System.Security.dll,System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll,System.Xml.Linq.dll",
                 "/r:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll"])
             .arg(format!("/lib:{}",base.join("WPF").display()))
             .arg(format!("/out:{}",file.display()))
-            .arg("apps\\Common.cs")
-            .arg("apps\\Recent.cs")
-            .arg("apps\\RecentForm.cs")
+            .arg("@apps\\Outputs.rsp")
             .arg(format!("apps\\{name}.cs"))
             .args(extra)
             .status().expect("Windows .NET Framework compiler");

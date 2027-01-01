@@ -59,6 +59,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | text.count、text.unique、text.tasks、text.tidy | text | data.text、summary、count、lines、han、words、characters |
 | flow.checklist | title、body | 用文本助手与 Office 生成 XLSX，附带 count |
 | office.recent | format、可选 page | 生成记录 items、总数 total、页码 page 和页数 pages |
+| office.bundle | ids | 按顺序核对并复制当前范围的 2 至 8 份原件，返回本地 ZIP 的 id、path、format、bytes、items |
 | office.locate | id | 通过核对后返回 id、path、format、bytes、sha256 |
 | office.handoff | id | 本机桌面交接 ticket、id 和 ttlSeconds |
 | office.revokehandoff | id | id 与 active=false |
@@ -256,7 +257,7 @@ npm run check:inbox 使用受控本地 MCP 对端、两个临时游戏驱动和�
 
 ## 受限成果查询与桌面交接
 
-工具箱 0.14.0 支持以下调用。desktop 是独立应用保留的范围，不能通过工具 API 绑定。受信任的宿主仍需从本地身份与项目取得真实 scope，并分别授予必要操作。
+从工具箱 0.14.0 起支持查找与交接，资料包需要 0.21.0 或更新版本。desktop 是独立应用保留的范围，不能通过工具 API 绑定。受信任的宿主仍需从本地身份与项目取得真实 scope，并分别授予必要操作。
 
 ~~~js
 export async function lastReport(installation, scope) {
@@ -274,10 +275,22 @@ export async function lastReport(installation, scope) {
 }
 ~~~
 
-- recent 的 format 取 all、docx、xlsx、png 或 avi。page 为 1 至 8 的整数，省略时为 1。每页最多 8 条，先筛选后分页，页码超出实际页数会失败。每项只有 id、format、bytes、utc。记录可能已经过时，不能视为访问文件内容的授权。索引仅覆盖新版生成的最近 64 份文件。
-- locate 接受 10 位十六进制成果编号，核对文件大小和 SHA-256 后返回路径。不会启动进程打开成果。不要将返回路径拼接成命令。
+- recent 的 format 取 all、docx、xlsx、png、avi 或 zip（工具箱 0.21.0 起）。page 为 1 至 8 的整数，省略时为 1。每页最多 8 条，先筛选后分页，页码超出实际页数会失败。每项只有 id、format、bytes、utc。记录可能已经过时，不能视为访问文件内容的授权。原件与资料包各有 64 份独立索引，all 按时间合并显示最近 64 份。
+- locate 接受 10 位十六进制原件编号或带 z 前缀的资料包编号，核对文件大小和 SHA-256 后返回路径。不会启动进程打开成果。不要将返回路径拼接成命令。
 - handoff 的 effect 为 grant，revokehandoff 的 effect 为 revoke。两者分别授权，均接受 id。只在用户明确要求时签发或撤销。oneUseTicket 描述输入是否需要一次性凭证，handoff 生成的凭证属于输出。结果含敏感信息，禁止记录或发给模型。仅供本机 Office 或 Window 桌面窗口手动输入，签发后两分钟有效，仅可接收一次。签发新码或撤销可阻止旧窗口继续操作，不能撤回已显示的信息。过期的凭证文件在后续签发时逐步清理。
 - 同一 Windows 用户下的可信调用方仍可自行选择 scope。工具 API 的范围隔离依赖调用方核实身份，不构成系统用户之间的权限边界。
+
+### 在本机生成资料包 · 工具箱 0.21.0
+
+`office.bundle` 是独立的复制权限，允许读取当前范围内按编号指定的完整原件并创建未加密 ZIP。宿主应在展示来源、顺序、大小与敏感内容提示，取得用户确认后分配该权限。单独授权 recent 或 locate 均不能打包。不要从项目来信或聊天内容中自动提取编号执行。
+
+~~~json
+{"v":1,"op":"call","tool":"office.bundle","input":{"ids":["aa12345678","bb12345678"]}}
+~~~
+
+- 在已限定 scope 且分配该工具的会话中调用，使用实际原件编号。2 至 8 个编号，不区分大小写，不能重复。仅支持 DOCX、XLSX、PNG 和 AVI，总计至多 64 MiB。禁止自定文件路径、归档名称或嵌套资料包。
+- 创建成功时 items 按输入顺序给出原件 id、format、bytes、sha256。返回的 ZIP 编号为 z 加十位十六进制字符。若文件已保存但登记失败，id 为空值，保留 path 并检查提示。连接中断时先查询最近成果，避免重复打包。
+- 对 ZIP 使用 office.locate 时，返回包本身的 sha256 和包内目录 items（id、format、bytes）。清单只描述保存时的副本，不能证明原件仍然存在。office.handoff 和 office.revokehandoff 支持完整 ZIP 编号。撤销交接不会撤销已保存的副本。
 
 ## 原生宿主回复导出 · 工具箱 0.15.0
 

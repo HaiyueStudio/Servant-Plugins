@@ -32,6 +32,7 @@
     "check:live-gallery": "python -B -X utf8 capabilities/toolbox/tools/results.py --gallery",
     "check:results": "python -B -X utf8 capabilities/toolbox/tools/results.py",
     "check:reading": "python -B -X utf8 capabilities/toolbox/tools/reading.py",
+    "check:bundles": "python -B -X utf8 capabilities/toolbox/tools/bundles.py",
     "check:outputs": "python -B -X utf8 capabilities/toolbox/tools/outputs.py",
     "check:mail-copy": "python -B -X utf8 capabilities/toolbox/tools/mail_copy.py",
     "check:frames": "python -B -X utf8 capabilities/toolbox/tools/frames.py",

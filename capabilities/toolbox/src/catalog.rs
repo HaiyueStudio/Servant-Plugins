@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 enum Shape {
     Filter,
     Artifact,
+    Collection,
     Text,
     Ticket,
     Draft,
@@ -41,7 +42,15 @@ pub const TOOLS: &[Tool] = &[
         ["最近成果"],
         Filter,
         "read",
-        "查看当前范围最近生成记录，可选全部、文档、表格、截图或录屏"
+        "查看当前范围最近生成记录，可选全部、文档、表格、截图、录屏或资料包"
+    ),
+    tool!(
+        "Office",
+        "bundle",
+        ["打包成果"],
+        Collection,
+        "copy",
+        "按顺序读取本范围 2 至 8 个原件编号，最多 64 MiB，复制为本地未加密 ZIP"
     ),
     tool!(
         "Office",
@@ -296,6 +305,9 @@ pub enum Input {
     Artifact {
         id: String,
     },
+    Collection {
+        ids: Vec<String>,
+    },
     Text {
         text: String,
     },
@@ -338,6 +350,7 @@ impl Tool {
             // UI Automation crosses process boundaries. Six changes can
             // require over 80 individual control inspections on a valid plan.
             "plan" => 16000,
+            "bundle" => 20000,
             "checklist" => 14000,
             _ => 7000,
         }
@@ -346,7 +359,8 @@ impl Tool {
         match self.shape {
             _ if self.app == "Flow" => 16000,
             Shape::Filter => 8,
-            Shape::Artifact => 10,
+            Shape::Artifact => 11,
+            Shape::Collection => 128,
             Shape::Text => 16000,
             Shape::Ticket => 32,
             _ => 48000,
@@ -357,9 +371,13 @@ impl Tool {
         let title = json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[^|｜\\u0000-\\u001F]+$"});
         let props = match self.shape {
             Shape::Filter => {
-                json!({"format":{"type":"string","enum":["all","docx","xlsx","png","avi"]},"page":{"type":"integer","minimum":1,"maximum":8,"default":1}})
+                json!({"format":{"type":"string","enum":["all","docx","xlsx","png","avi","zip"]},"page":{"type":"integer","minimum":1,"maximum":8,"default":1}})
             }
-            Shape::Artifact => json!({"id":{"type":"string","pattern":"^[0-9a-fA-F]{10}$"}}),
+            Shape::Artifact => json!({"id":{"type":"string","pattern":"^[zZ]?[0-9a-fA-F]{10}$"}}),
+            Shape::Collection => {
+                json!({"ids":{"type":"array","minItems":2,"maxItems":8,"uniqueItems":true,
+                "items":{"type":"string","pattern":"^[0-9a-fA-F]{10}$"}}})
+            }
             Shape::Text => json!({"text":string}),
             Shape::Ticket => json!({"ticket":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"}}),
             Shape::Draft => json!({"title":title,"body":string}),
@@ -384,7 +402,10 @@ impl Tool {
             (Shape::Filter, Input::Filter { format, page }) => {
                 ensure!((1..=8).contains(&page), "页码须为 1 至 8");
                 ensure!(
-                    matches!(format.as_str(), "all" | "docx" | "xlsx" | "png" | "avi"),
+                    matches!(
+                        format.as_str(),
+                        "all" | "docx" | "xlsx" | "png" | "avi" | "zip"
+                    ),
                     "未知文件类型"
                 );
                 format!("{format} {page}")
@@ -392,6 +413,10 @@ impl Tool {
             (Shape::Artifact, Input::Artifact { id }) => {
                 check_artifact(&id)?;
                 id
+            }
+            (Shape::Collection, Input::Collection { ids }) => {
+                check_inputs(ids.iter().map(String::as_str))?;
+                ids.join(",")
             }
             (Shape::Text, Input::Text { text }) => text,
             (Shape::Ticket, Input::Ticket { ticket }) => {
@@ -433,10 +458,27 @@ pub fn by_id(id: &str) -> Option<&'static Tool> {
 pub fn inventory() -> Value {
     json!({"v":1,"tools":TOOLS.iter().map(Tool::describe).collect::<Vec<_>>()})
 }
+fn check_inputs<'a>(ids: impl Iterator<Item = &'a str>) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for id in ids {
+        ensure!(
+            id.len() == 10 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "只能加入十位原件编号，用逗号分开"
+        );
+        ensure!(
+            seen.insert(id.to_ascii_lowercase()),
+            "请勿重复加入同一份成果"
+        );
+    }
+    ensure!((2..=8).contains(&seen.len()), "请选择 2 至 8 份成果");
+    Ok(())
+}
+
 fn check_artifact(id: &str) -> Result<()> {
+    let id = id.strip_prefix(['z', 'Z']).unwrap_or(id);
     ensure!(
         id.len() == 10 && id.bytes().all(|b| b.is_ascii_hexdigit()),
-        "请输入最近成果中的 10 位编号"
+        "请输入十位成果编号或带 z 前缀的资料包编号"
     );
     Ok(())
 }
@@ -455,6 +497,7 @@ pub fn parse(text: &str) -> Result<(&'static Tool, &str)> {
             "表格" | "xlsx" => "xlsx",
             "截图" | "png" => "png",
             "录屏" | "avi" => "avi",
+            "资料包" | "zip" => "zip",
             raw if raw.split_once(' ').is_some_and(|(kind, page)| {
                 matches!(
                     kind,
@@ -468,16 +511,24 @@ pub fn parse(text: &str) -> Result<(&'static Tool, &str)> {
                         | "xlsx"
                         | "png"
                         | "avi"
+                        | "资料包"
+                        | "zip"
                 ) && matches!(page.as_bytes(), [b'1'..=b'8'])
             }) =>
             {
                 raw
             }
-            _ => bail!("请选择全部、文档、表格、截图或录屏，可在分类后加页码 1 至 8"),
+            _ => bail!("请选择全部、文档、表格、截图、录屏或资料包，可在分类后加页码 1 至 8"),
         },
         Shape::Artifact => {
             check_artifact(args.trim())?;
             args.trim()
+        }
+        Shape::Collection => {
+            let raw = args.trim();
+            ensure!(raw.len() <= tool.limit(), "编号列表过长");
+            check_inputs(raw.split([',', '，']).map(str::trim))?;
+            raw
         }
         Shape::Text => args,
         _ if matches!(tool.op, "sheet" | "budget" | "columnchart" | "linechart") => {
@@ -564,4 +615,45 @@ fn recent_and_handoff_reject_paths_and_ambiguous_input() {
             })
             .is_err()
     );
+}
+
+#[test]
+fn zip_inputs_are_distinct_originals_only() {
+    let op = by_id("office.bundle").unwrap();
+    let raw = "aA00000001,0000000002";
+    assert_eq!(
+        op.argument(Input::Collection {
+            ids: vec!["aA00000001".into(), "0000000002".into()]
+        })
+        .unwrap(),
+        raw
+    );
+    assert_eq!(
+        parse("打包成果 aA00000001， 0000000002").unwrap().0.id(),
+        op.id()
+    );
+    for bad in [
+        "aa00000001",
+        "aa00000001,AA00000001",
+        "aa00000001,../bad.docx",
+        "aa00000001,z0000000002",
+        "aa00000001,,0000000002",
+    ] {
+        assert!(parse(&format!("打包成果 {bad}")).is_err());
+    }
+    assert!(
+        op.argument(Input::Collection {
+            ids: (0..9).map(|i| format!("{i:010}")).collect()
+        })
+        .is_err()
+    );
+    assert!(
+        op.argument(Input::Collection {
+            ids: vec![raw.into(), "0000000003".into()]
+        })
+        .is_err()
+    );
+    assert_eq!(parse("最近成果 资料包").unwrap().1, "zip");
+    assert_eq!(parse("核对成果 ZaA00000001").unwrap().1, "ZaA00000001");
+    assert!(parse("交给桌面 y0000000002").is_err());
 }

@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -59,7 +60,7 @@ def check(root):
         response = subprocess.check_output([host,'--extension-test',first[1:],query],env=env,timeout=30,encoding='utf-8')
         assert response.startswith(f'PASS {first[1:]} active=false '),response
         if action=='最近成果':
-            expected={'全部':'共 8 份','表格':'共 5 份','截图':'暂无这类','录屏':'暂无这类'}[query.split()[1]]
+            expected={'全部':'共 8 份','表格':'共 5 份','截图':'暂无这类','录屏':'暂无这类','资料包':'暂无这类'}[query.split()[1]]
         elif action in WRITERS:
             expected='已生成'
         else:
@@ -83,6 +84,23 @@ def check(root):
                         charts+=1
         print('GENERATED',suffix,len(files))
     assert charts==2
+    # Package precisely the eight example documents, using a different order
+    # from the recent view. Verify the entries byte for byte through the host.
+    originals=sorted(list(output.rglob('*.docx'))+list(output.rglob('*.xlsx')))
+    listed=subprocess.check_output([host,'--extension-test','tools','最近成果'],env=env,timeout=20,encoding='utf-8')
+    ids=[p.stem[-10:] for p in originals]
+    assert len(ids)==8 and all(i in listed for i in ids)
+    text=subprocess.check_output([host,'--extension-test','tools','打包成果 '+','.join(ids)],env=env,timeout=25,encoding='utf-8')
+    ident=re.search(r'已生成资料包 (z[0-9a-f]{10})',text)[1]
+    package,=output.rglob('*'+ident[1:]+'.zip')
+    with ZipFile(package) as archive:
+        names=[f'{index:02}-{src.stem[-10:]}{src.suffix}' for index,src in enumerate(originals,1)]
+        assert archive.namelist()==names
+        for name,src in zip(names,originals,strict=True):
+            assert archive.read(name)==src.read_bytes()
+    summary=subprocess.check_output([host,'--extension-test','tools','核对成果 '+ident],env=env,timeout=20,encoding='utf-8')
+    assert re.findall(r'\d+\. ([0-9a-f]{10}) ',summary)==ids
+    print('PASS native package and ordered receipt for all eight independently verified guide results')
     print(f'PASS {len(cards)} guide topics, {len(examples)-len(launches)} native commands, 3 game names, 8 Office files, 2 charts')
     for plugin in ('tools','play'):
         ps(root/plugin/'tools/register.ps1','Uninstall')

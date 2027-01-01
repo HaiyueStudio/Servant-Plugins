@@ -146,7 +146,7 @@ internal static partial class App {
                 var input=Json.Deserialize<Dictionary<string,object>>(new string(buf,0,n));
                 if(!Object.Equals(input["v"],1))throw new InvalidDataException("版本不匹配");
                 string scope=(string)input["scope"];
-                if(String.IsNullOrWhiteSpace(scope)||scope.Length>512)throw new InvalidDataException("缺少作用域");
+                if(String.IsNullOrWhiteSpace(scope)||scope.Length>512||scope.Any(Char.IsControl))throw new InvalidDataException("缺少作用域");
                 var answer=Perform((string)input["op"],(string)input["arg"],scope);
                 Respond(true,HistoryWarning+answer);
             }
