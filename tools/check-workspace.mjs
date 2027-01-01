@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, existsSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, renameSync, readdirSync, existsSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {publishReport} from './forge/report.mjs';
 import {registerWorkspace} from './forge/workspace.mjs';
 
 const lock='package-lock.json';
@@ -69,3 +70,35 @@ test('retain concurrent edits on rollback',()=>fixture(register=>{
     assert.equal(readFileSync(dir+'/notes','utf8'),'unrelated');
     assert(!existsSync(dir+'/package.json'));
 }));
+
+test('atomic progress retries transient reader locks, without deleting the last report',()=>{
+    fixture(()=>{
+        writeFileSync('status.json','old');
+        let calls=0;
+        publishReport('status.json','updated',(source,target)=>{
+            assert.equal(readFileSync(target,'utf8'),'old');
+            assert.equal(readFileSync(source,'utf8'),'updated');
+            if(++calls<=2)throw Object.assign(new Error('reader'),{code:calls===1?'EPERM':'EBUSY'});
+            renameSync(source,target);
+        });
+        assert.equal(calls,3);
+        assert.equal(readFileSync('status.json','utf8'),'updated');
+        assert.equal(readdirSync('.').some(s=>s.endsWith('.tmp')),false);
+    });
+});
+
+test('a persistent lock or unrelated error leaves the last report intact',()=>{
+    fixture(()=>{
+        writeFileSync('status.json','old');
+        for(const [code,count] of [['EACCES',7],['ENOENT',1]]){
+            let calls=0;
+            assert.throws(()=>publishReport('status.json','updated',()=>{
+                calls++;
+                throw Object.assign(new Error('blocked'),{code});
+            }),{code});
+            assert.equal(calls,count);
+            assert.equal(readFileSync('status.json','utf8'),'old');
+            assert.equal(readdirSync('.').some(s=>s.endsWith('.tmp')),false);
+        }
+    });
+});

@@ -1,8 +1,9 @@
+import {publishReport} from './forge/report.mjs';
 import {registerWorkspace} from './forge/workspace.mjs';
 import {grid,gridRust,program,synthesize} from './forge/world.mjs';
 import {analyze,course} from './forge/analyze.mjs';
 import {model,certify} from './forge/synthesis.mjs';
-import {lstatSync,copyFileSync,readFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync,renameSync,unlinkSync,closeSync,openSync,readdirSync} from 'node:fs';
+import {lstatSync,copyFileSync,readFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync,unlinkSync,closeSync,openSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -83,8 +84,7 @@ async function generate(id,exampleTitle,upgrade=false){
     const report={id,started:new Date(),steps:[]};
     function stage(name){
         report.steps.push(name);
-        writeFileSync(result+'.tmp',encode({...report,status:name}));
-        renameSync(result+'.tmp',result);
+        publishReport(result,encode({...report,status:name}));
     }
     try{
         stage('discover');
@@ -153,7 +153,11 @@ async function generate(id,exampleTitle,upgrade=false){
         });
         report.artifacts=readdirSync(dir+'/target/out');
         stage('ready');
-    }catch(e){report.error=e.message;stage('failed');throw e;}
+    }catch(e){
+        report.error=e.message;
+        try { stage('failed'); } catch(writeError) { console.error('Cannot update forge report:',writeError.message); }
+        throw e;
+    }
     finally{closeSync(lock);unlinkSync(guard);}
 }
 async function wizard(){
