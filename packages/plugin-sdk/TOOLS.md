@@ -93,3 +93,26 @@ office.review 成功时 data 有以下字段。text 与消息摘要相同，属�
 desktop.extension/v1 的 notice 字段仍然只接受最多 16384 字节的文本。支持临时结果的宿主会依据原始请求类型区分主动操作和后台轮询。命令、菜单的直接结果可立刻展示。轮询返回的通知仅更新未读数。聊天流式回复优先，结果正文按字面显示。扩展不能自行设置 background 或控制前台窗口。
 
 临时结果最多 12 条，每条从接收起保留 10 分钟，没有落盘和已读回执。用户可能在查看前清空、关闭宿主或切换范围。需要确认交付的扩展应另行实现取件与确认。避免把长期密钥放进 notice、reaction 或调试输出。用于角色动作提示的 reaction 文案应简短，避免暴露来信正文。
+
+## 后台收件统计
+
+工具箱 0.9.0 支持与前台扩展并行的 desktop.inbox/v1。该进程只读本地授权和信件投递元数据，不使用普通工具目录。前台的 desktop.extension/v1 和独立程序使用的 --tool-api 不接受后台统计请求。宿主和工具箱均需支持新协议。
+
+1. 宿主根据用户的明确命令，以 --stdio --inbox 独立启动已注册程序。initialize 请求的 grants 为 ["inbox.counts","actor.scope"]。核验服务名 desktop.inbox/v1 及注册版本。
+2. 使用 desktop.inbox 方法发送下列 subscribe 参数。1 至 6 个代号必须唯一且都有当前档案的收件权限。订阅一次后只接受同一作用域的 poll，否则该通道将停止。
+3. 约每秒轮询。只显示仍有效的项目和待取数量。退出、切换档案、撤销授权或更换同名授权后不自动恢复。需要更换列表时先停止原通道，再由用户启动。
+
+~~~json
+{"op":"subscribe","scope":"whale/fixture","projects":["studio"]}
+{"op":"poll","scope":"whale/fixture"}
+~~~
+
+结果示例
+
+~~~json
+{"items":[{"project":"studio","waiting":2,"latest":17}]}
+~~~
+
+waiting 只统计投递版本 2、尚未取件的入站信件。latest 是其中最大的本机编号，没有待取信件时为零。只允许首次名单的子集，项目被移除后不得重新出现。返回空列表时结束监听。数据库临时繁忙返回 {"busy":true}，宿主最多允许连续四次重试。字段出现正文、动作或任意提示语均视为无效。请勿仅凭收到计数改变消息状态。
+
+npm run check:inbox 使用受控本地 MCP 对端、两个临时游戏驱动和真实宿主。npm run check:results -- --inbox 验证结果面板的告知与切换。两者只使用本地合成信件。

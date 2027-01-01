@@ -65,6 +65,11 @@ class ProjectsFixture {
                     grants.Items[0].Selected=true;
                     await Until(()=>button("查看连接配置").Enabled);
                     Require(button("项目收发").Enabled,"Mailbox button missing");
+                    Require(button("后台监听指令").Enabled,"Missing inbox command");
+                    button("后台监听指令").PerformClick();
+                    Require(text.Text=="/tools 后台监听 "+grants.Items[0].SubItems[1].Text,"Unexpected inbox command");
+                    Require(text.SelectedText==text.Text,"Command not selected");
+                    text.Clear();
                     if(args[1]=="revoke"){
                         button("撤销并清空").PerformClick();
                         Require(confirmations==1,"No revoke confirmation");

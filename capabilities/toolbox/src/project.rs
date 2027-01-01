@@ -1,5 +1,6 @@
 //! Explicit local mailboxes. The MCP peer cannot select a project, actor, file, or desktop command.
 pub mod approval;
+pub mod inbox;
 mod mail;
 mod vault;
 mod workspace;

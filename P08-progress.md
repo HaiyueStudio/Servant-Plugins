@@ -110,3 +110,12 @@
 - 默认 check.ps1 及 -Readers -LegacyWindow 均通过。独立程序实点选区、撤销、取消、刷新、早停，真实宿主兑换 GUI 产生的遮挡授权。Pillow 解码完整与提前停止的录像、PNG，检查黑块和相邻区域。该次无界面裁剪 16 帧、独立程序与宿主 10 帧（均含静帧），另有整窗 16 帧合成动态色块，遮挡内保持黑色、旁边的色块正常变化。尺寸变化时拒绝保存且无残片，过期、跨角色、操作不符、重复使用、失联和篡改回归通过。原始 tools-0.7.0.zip 按固定摘要验明后实测，限定范围和不限范围两种遮挡码均在旧版捕获前拒绝。预览图 capabilities/toolbox/target/mask-editor.png 已复核，只用测试进程合成窗口，不采集私人窗口。
 - Rust fmt、严格 Clippy 全目标、npm test 39 工作区、check:tool-api、check:projects、check:office、check:reading、check:results -- --report 均通过，目录 37 项。日志 .git/p08-mask-{complete,default,clippy,workspaces,api,projects,office,reading,results,preview}.log。新预览 %LOCALAPPDATA%/Servant-Preview/preview-84643c7def/Pet.lnk，含小鲸小枫、play 0.48.0、tools 0.8.0。未发布或外发。Servant 无变更。
 - 下一轮建议着重解决项目监听与其他扩展的共存。目前宿主 Servant/src/extensions.rs 的 Hub 只持有一个扩展客户端，切到 /play 等扩展会终止 tools 的项目监听。可考虑独立、用户显式选择的后台收件通道，严格限定当前角色和项目，不自动续订。后台只能收已授权信箱通知，不能偷偷执行其他工具或夺取前台动画。保留默认切换即停止的语义，支持明确停止、撤销、过期、角色和项目切换清理。可扩展 --results-test、tools/results.py，用真实游戏报告和双角色的合成 MCP 消息验证，不接真实账号、不外发。若工期不够，先做细粒度缺陷修复与覆盖测试。
+
+## 03:18 后台收件统计与前台游戏共存
+
+- 宿主 16f4e1e 增加可选 desktop.inbox/v1 通道。工具箱 0.9.0 增加 --stdio --inbox 独立进程与项目授权中心的“后台监听指令”预览。用户在匹配的档案内显式执行 /tools 后台监听 studio,notes。可用 /tools 后台状态、/tools 停止后台监听，也能在能力插件菜单查看数量、状态和停止。一次后台订阅 1 至 6 个有效收件项目。普通 /tools 监听项目 仍按旧规则在前台取件，切换前台扩展即停止。
+- 后台每约一秒以只读方式核对授权、角色、项目、方向、到期时间和原授权编号，只查版本 2 的待取数与最新编号，不读取正文、不取件或确认，不接受执行动作、目标、任意文案或发送请求。提醒出现在临时结果中，当前学习报告、草稿和前台动画保留。撤销、过期移除单个项目，全部失效或切换档案、项目、更新程序则退出，不自动续订。旧程序握手不同，不降级到普通工具。要更换列表需手工停止再重新开始。已到达的计数提示仍按临时结果保留。若另开前台监听，前台依然会按授权取正文。独立进程不是操作系统权限隔离。
+- npm run check:inbox 在本地临时目录安装真实宿主、工具箱和陪玩包及两个游戏。对端仅为本机合成 MCP 进程。核验越权拒绝、整组拒绝、重名重授、临时数据库锁、旧授权消失、到期和读取前后数据库摘要相同。实际启动游戏时投递合成信，确认 waiting，撤销并重授同名项目。小鲸与鲸屿制造、小枫与大肥鱼分别收到 85、67 次真实 controller 状态，监听结束后仍各有连续 12 次响应。此处验证并发运行，不代表新通关成绩。
+- npm run check:results -- --inbox --screens --regression 和默认 check:results 均通过。双角色原生气泡、离线打字、聊天窗口、真实学习报告、统计提醒、菜单与指令查看和停止、角色切换均验收，未取后台信件正文。复核 capabilities/toolbox/target/result-whale-inbox.png、project-fixture.png。旧前台 --native-listener、check:projects、check:tool-api、npm test 39 个工作区和双端 fmt、严格 Clippy 通过。宿主 86 通过 21 忽略，工具箱 19 通过。两仓库证据 .git/p08-inbox-*.log。
+- 新隔离预览 %LOCALAPPDATA%/Servant-Preview/preview-ab4aa92102/Pet.lnk，含小鲸、小枫、工具箱 0.9.0 和 play 0.48.0。未连接真实 ChatGPT 项目，未读取私人窗口，未发往外部或发布。此功能只配合能够显式接入本机 stdio MCP 的受信任客户端，仍不能证明远端项目身份。
+- 下一轮建议回到个人办公能力。可评估在 Office.lnk、/tools 和独立 JSONL 工具里做可编辑的 Excel 原生图表或数据汇总报告，优先支持用户显式粘贴的结构化数据，沿用模板预览、文本公式隔离、输出作用域和现有读取授权，不把原文件明细直接交给模型。用独立读取器重新打开、检查图表数据源、缓存、单元格类型、中文及异常输入，真实宿主与独立程序都验收。若偏向接续本轮工作，先考虑后台只读通知的节奏合并、免打扰和可见性，勿暗中增加取正文或发送权限。

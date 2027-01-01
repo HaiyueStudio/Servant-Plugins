@@ -26,6 +26,7 @@
     "version:plugin": "node tools/version.mjs",
     "check:delivery": "node tools/check-delivery.mjs",
     "check:projects": "python -X utf8 capabilities/toolbox/tools/projects.py && python -X utf8 capabilities/toolbox/tools/pairing.py",
+    "check:inbox": "python -B -X utf8 capabilities/toolbox/tools/inbox.py",
     "check:results": "python -B -X utf8 capabilities/toolbox/tools/results.py",
     "check:reading": "python -B -X utf8 capabilities/toolbox/tools/reading.py",
     "check:office": "python -X utf8 capabilities/toolbox/tools/office.py",

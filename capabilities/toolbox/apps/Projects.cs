@@ -87,6 +87,7 @@ internal static partial class App {
     internal static Form ProjectForm(Func<Form,string,bool> confirm){
         var f=Panel("项目授权中心",676);
         f.ClientSize=new Size(952,676);f.MinimizeBox=true;
+        var watch=ButtonAt(f,"后台监听指令",642,14,160);
         var refresh=ButtonAt(f,"刷新",817,14,111);
         Place(f,new Label(),24,62,900,30,"先在桌宠输入 /tools 配对项目 代号，然后刷新。只批准与气泡中核对码、角色范围和项目代号一致的请求。");
         var pending=ProjectList(f,94,103,"待确认请求",new[]{"待确认 · 核对码","角色 / 本地项目","项目代号","失效时间"},new[]{172,322,207,175});
@@ -106,7 +107,7 @@ internal static partial class App {
         var mail=ButtonAt(f,"项目收发",383,455,133);
         var status=Place(f,new Label(),530,459,398,48,"载入本机配对记录…");
         var output=Place(f,new TextBox{Multiline=true,ReadOnly=true,BackColor=Color.White,
-            AccessibleName="本机 MCP 配置",ScrollBars=ScrollBars.Vertical},24,509,904,86,"");
+            AccessibleName="本机 MCP 配置或后台监听指令",ScrollBars=ScrollBars.Vertical},24,509,904,86,"");
         Place(f,new Label(),24,608,907,64,"仅限本机 stdio MCP。选中授权后查看配置，手动放入受信任客户端的对应项目。配置仅供当前 Windows 用户使用，请勿分享。项目代号是本地信箱名，不能证明 ChatGPT 项目身份。不会自动读取聊天记录或监听窗口。");
         bool busy=false;
         Action ready=()=>{
@@ -117,6 +118,20 @@ internal static partial class App {
             var row=Selection(grants);
             revoke.Enabled=mail.Enabled=!busy&&row!=null;
             connect.Enabled=!busy&&row!=null&&row.paired;
+            watch.Enabled=!busy&&row!=null&&(row.mode=="in"||row.mode=="both");
+        };
+        // Produce only a command preview. Never access the clipboard or start a subscription.
+        watch.Click+=(o,e)=>{
+            var row=Selection(grants);
+            if(busy||row==null||(row.mode!="in"&&row.mode!="both"))return;
+            output.Clear();
+            if(row.expires<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()){
+                status.Text="授权已过期，请刷新。";
+                return;
+            }
+            output.Text="/tools 后台监听 "+row.name;
+            output.SelectAll();output.Focus();
+            status.Text="仅提示待取数量。请核对 /tools 当前范围 为 "+row.scope+" 后再复制指令。";
         };
         mail.Click+=(o,e)=>{
             var row=Selection(grants);

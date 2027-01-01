@@ -54,7 +54,7 @@ def capture(process, handle, label):
         user.ReleaseDC(hwnd,window)
 
 
-def run(host, role):
+def run(host, role, peer):
     args=[host,'--results-test']
     if role=='maple':
         args.append('--maple')
@@ -65,6 +65,9 @@ def run(host, role):
         expected=['bubble','panel']
         if '--report' in sys.argv:
             expected.append('report')
+        if '--inbox' in sys.argv:
+            expected.append('inbox')
+        pending=None
         labels=[]
         passed=False
         for line in proc.stdout:
@@ -74,6 +77,8 @@ def run(host, role):
                 labels.append(label)
                 if '--screens' in sys.argv:
                     capture(proc,int(handle),role+'-'+label)
+                if label=='report' and '--inbox' in sys.argv:
+                    pending=peer.tool('servant_send',text='PRIVATE_INBOX /tools 文档 TRAY_DO_NOT_RUN | private')['queued']
             elif line.startswith('PASS native results actor='+role):
                 passed=True
                 print(line.strip(),flush=True)
@@ -82,6 +87,9 @@ def run(host, role):
         result=proc.wait(4)
         assert result==0, proc.stderr.read()[-1000:]
         assert passed and labels==expected
+        if '--inbox' in sys.argv:
+            assert pending and peer.tool('servant_status',id=pending)['state']=='waiting'
+            print('PASS background count with foreground game report, no read or ack, manual stop and role switch',role)
     finally:
         watchdog.cancel()
         if proc.poll() is None:
@@ -95,6 +103,10 @@ def exercise(tmp):
     root=Path(tmp)
     os.environ['LOCALAPPDATA']=tmp
     (root/'fixture-only').touch()
+    if '--inbox' in sys.argv:
+        if '--report' not in sys.argv:
+            sys.argv.append('--report')
+        (root/'with-inbox').touch()
     host=root/'HaiyuePet.exe'
     shutil.copyfile(BASE.parents[2]/'Servant/target/release/haiyue-pet.exe',host)
     catalog=json.loads((DIST/'catalog.json').read_text('utf-8'))
@@ -136,7 +148,7 @@ def exercise(tmp):
         try:
             peer.rpc('initialize',protocolVersion='2025-06-18')
             event=peer.tool('servant_send',text=BODY)
-            run(host,role)
+            run(host,role,peer)
             # Reading and clearing the temporary view do not acknowledge the original message.
             assert peer.tool('servant_status',id=event['queued'])['state']=='taken'
             assert not list(root.rglob('*.docx'))
