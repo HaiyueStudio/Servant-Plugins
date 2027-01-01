@@ -24,7 +24,7 @@ if ($pkg.servant.kind -eq 'avatar') {
         Add-PluginFile $f.FullName $f.Name
     }
 } elseif ($id -eq 'play') {
-    foreach ($f in 'tools/register.ps1','tools/adapters.ps1','tools/check-extension.ps1','Cargo.toml','dist/servant-play.exe',
+    foreach ($f in 'tools/register.ps1','tools/adapters.ps1','tools/online.ps1','tools/center.ps1','tools/setup.ps1','tools/check-extension.ps1','Cargo.toml','dist/servant-play.exe',
         'dist/capabilities/haiyue.partner/plugin.json','dist/capabilities/haiyue.partner/game-partner.exe') {
         Add-PluginFile $f $f
     }
@@ -37,6 +37,14 @@ if ($pkg.servant.kind -eq 'avatar') {
         foreach ($f in Get-ChildItem -LiteralPath $content -File -Force -Recurse | Sort-Object FullName) {
             Add-PluginFile $f.FullName ([IO.Path]::GetRelativePath($content,$f.FullName).Replace('\','/'))
         }
+    } elseif ($pkg.servant.runtime -eq 'driver') {
+        & cargo build --release --locked --target-dir target --bin driver
+        if ($LASTEXITCODE) {throw 'Driver build failed'}
+        $desc=(& ./target/release/driver.exe --describe|Out-String).Trim()
+        if ($LASTEXITCODE) {throw 'Driver did not supply a manifest'}
+        [IO.File]::WriteAllText("$PWD/target/plugin.json",$desc)
+        Add-PluginFile target/release/driver.exe 'provider/driver.exe'
+        Add-PluginFile target/plugin.json 'provider/plugin.json'
     } elseif ($pkg.servant.runtime -in 'kit','provider') {
         . "$PSScriptRoot/native.ps1"
         Add-NativeGame $pkg $play

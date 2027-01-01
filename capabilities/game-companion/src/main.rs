@@ -11,6 +11,7 @@ mod coach;
 mod conversation;
 mod daily;
 mod depot;
+mod drivers;
 mod evolution;
 mod game_catalog;
 mod game_session;
@@ -90,6 +91,8 @@ struct App {
     mentor: depot::Mentor,
     lines: daily::Lines,
     next_save: Instant,
+    next_update: Instant,
+    updater: Option<std::process::Child>,
 }
 impl App {
     fn new(scope: &str) -> Result<Self> {
@@ -120,13 +123,14 @@ impl App {
             mentor: Default::default(),
             lines: Default::default(),
             next_save: Instant::now(),
+            next_update: Instant::now() + Duration::from_secs(20),
+            updater: None,
         })
     }
     fn sync_adapters(&mut self) -> Result<()> {
         let t = &mut self.tools;
         if t.state.provider.is_none() && !t.managing_session() {
-            let active = adapters::installed()?;
-            if active.len() != t.list().len() || t.list().iter().any(|g| !active.contains(&g.id)) {
+            if adapters::revision()? != t.state.revision {
                 t.state = capability::State::load()?;
             }
         }
@@ -159,6 +163,7 @@ impl App {
             }
         }
         let built = t.providers.borrow_mut().build(m, false, playing);
+        line(m, MF_STRING, 2, "插件中心…");
         line(m, MF_STRING, 1, "陪玩指令帮助");
         let id = unsafe {
             let mut point = POINT::default();
@@ -184,6 +189,7 @@ impl App {
                     t.state.catalog.help
                 )));
             }
+            2 => return Ok(Some(adapter_commands::center()?)),
             10 => t.pause()?,
             11 => t.resume()?,
             12 => t.command(json!({"op":"takeover"}))?,
@@ -207,6 +213,16 @@ impl App {
         let t = &mut self.tools;
         let db = &self.db;
         let busy = t.managing_session() || t.providers.borrow().busy();
+        if let Some(name) = s.strip_prefix("训练游戏 ") {
+            ensure!(!busy, "请先结束对局");
+            let g = t
+                .state
+                .catalog
+                .lookup(name)
+                .context("请先安装独立游戏驱动")?;
+            ensure!(t.state.drivers.contains(&g.id), "此游戏使用原版实验室");
+            return Ok(Some(drivers::train(g, &db.scope)?));
+        }
         if let Some(reply) = adapter_commands::handle(s, busy)? {
             if !busy {
                 t.state = capability::State::load()?
@@ -272,6 +288,25 @@ impl App {
             self.next_save = Instant::now() + Duration::from_secs(3);
             let _ = self.db.refresh_battle();
             t.save_play(&self.db)?;
+        }
+        if let Some(worker) = &mut self.updater
+            && let Some(done) = worker.try_wait()?
+        {
+            self.updater = None;
+            if !done.success() {
+                notice = notice
+                    .or_else(|| Some("自动更新未完成，已保留当前版本。请在插件中心重试。".into()))
+            }
+        }
+        if Instant::now() >= self.next_update
+            && self.updater.is_none()
+            && !t.managing_session()
+            && !t.providers.borrow().busy()
+        {
+            self.next_update = Instant::now() + Duration::from_secs(900);
+            if let Ok(worker) = adapter_commands::background() {
+                self.updater = worker
+            }
         }
         let update = t
             .providers

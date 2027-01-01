@@ -81,6 +81,11 @@ export function validate(dir) {
   if (kind === 'game') {
     assert.equal(id,'game.'+basename(dir));
     if (d.runtime === 'arcade') checkArcade(dir,d.driver);
+    if (d.runtime === 'driver') {
+      const cargo=readFileSync(join(dir,'Cargo.toml'),'utf8');
+      assert.equal(cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1],pkg.version,'Cargo driver version mismatch');
+      regular(join(dir,'Cargo.lock'));
+    }
   } else if (kind === 'avatar') {
     assert.equal(pkg.name, '@servant/avatar-' + basename(dir));
     avatar(dir, pkg);

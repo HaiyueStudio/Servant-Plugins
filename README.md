@@ -8,8 +8,29 @@
 | [@servant/avatar-whale](avatars/whale) | haiyue.whale | 小鲸 |
 | [@servant/avatar-maple](avatars/maple) | haiyue.maple | 小枫 |
 | [@servant/avatar-swordsman](avatars/swordsman) | haiyue.swordsman | 凛 |
-| [@servant/game-*](games) | game.<短名> | 16 个直接陪玩适配器、11 个原生开发套件和 1 个提供方 |
+| [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、独立原生游戏潮汐救援、11 个开发套件和 1 个提供方 |
 | [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议及 game.session 测试客户端 |
+
+## P04 在线安装
+
+正式源为 [Servant-Plugins 的 GitHub Releases](https://github.com/HaiyueStudio/Servant-Plugins/releases)。仓库为私有，需有读取权限。请使用 Windows x64、WebView2、PowerShell 7.4+ 和已登录的 Git Credential Manager。请从可信的仓库检出目录运行以下命令。
+
+```powershell
+pwsh -NoProfile -File ./capabilities/game-companion/tools/setup.ps1
+```
+
+首次安装会验证签名、下载并注册陪玩扩展。在 Servant 右键打开游戏陪玩菜单的「插件中心」，或输入 `/play 插件中心`。也可以直接运行 `./capabilities/game-companion/tools/center.ps1`。中心展示签名目录、版本和状态，可以搜索、安装、升级、回退和卸载游戏，添加形象，或切换陪玩扩展版本。
+
+```text
+/play 更新目录
+/play 安装游戏 tide-rescue
+/play 训练游戏 潮汐救援
+/play 陪我玩潮汐救援
+/play 停止陪玩
+/play 开启自动更新
+```
+
+可选的自动更新仅作用于已安装的签名游戏和独立驱动。手动回退后暂停该游戏的自动升级。详见 [P04 发行、更新和独立游戏开发](P04.md)。
 
 ## 安装游戏
 
@@ -49,7 +70,7 @@ npm test
 npm run pack:plugins
 ```
 
-`npm test` 检查版本、清单、资源绑定和默认 Rust 测试。需要专用环境的测试不会自动运行。`npm run pack:plugins` 构建全部插件，逐项校验 ZIP 内容，并在根目录 `dist/catalog.json` 写入包名、ID、版本、文件名、字节数及 SHA-256。产物与本机安装记录不纳入 Git。索引是本地构建结果，未提供在线签名和更新服务。
+`npm test` 检查版本、清单、资源绑定和默认 Rust 测试。需要专用环境的测试不会自动运行。`npm run pack:plugins` 构建全部插件，逐项校验 ZIP 内容，并在根目录 `dist/catalog.json` 写入包名、ID、版本、文件名、字节数及 SHA-256。产物与本机安装记录不纳入 Git。本地 catalog.json 适合开发验证。正式源使用单独的签名目录 signed.json。
 
 ### 单独构建
 
@@ -74,6 +95,8 @@ npx lerna run test --since=origin/main
 npm run check:host -- -HostExe D:/HaiyueStudio/Servant/dist/HaiyuePet.exe
 npm run check:build
 npm run check:integrity
+npm run check:signatures
+npm run check:online
 npm run check:delivery
 npm run check:games
 ```
@@ -86,8 +109,8 @@ npm run check:games
 
 ```powershell
 npm run version:plugin -- @servant/avatar-whale 1.0.1
-npm run version:plugin -- @servant/game-companion 0.42.1
-npm run version:plugin -- @servant/game-pong 1.0.1
+npm run version:plugin -- @servant/game-companion 0.43.1
+npm run version:plugin -- @servant/game-pong 1.1.1
 ```
 
 形象包的工作区元数据保存在 `avatars/<name>/package.json`，`content/` 内仅允许宿主认可的文件。原图和制作工具见 [authoring](authoring)。陪玩构建将本机二进制校验值写入 `target/pins/`，不会覆盖跟踪的发行清单。默认构建不依赖其他项目源码。使用外部游戏开发工具时，将 [Games](https://github.com/HaiyueStudio/Games) 放在与本仓库同级的位置。

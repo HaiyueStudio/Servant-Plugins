@@ -36,7 +36,11 @@ struct Link {
     thread: Option<JoinHandle<()>>,
 }
 impl Link {
-    fn start(provider: Option<crate::depot::Route>, actor: String) -> Result<Self> {
+    fn start(
+        provider: Option<crate::depot::Route>,
+        actor: String,
+        driver: Option<String>,
+    ) -> Result<Self> {
         let (tx, pending) = mpsc::sync_channel::<Value>(1);
         let (send, rx) = mpsc::sync_channel(2);
         let cancel = Arc::<AtomicBool>::default();
@@ -45,6 +49,20 @@ impl Link {
             .name("game.session".into())
             .spawn(move || {
                 let worker = || -> Result<()> {
+                    if let Some(game) = driver {
+                        let mut d =
+                            crate::drivers::Driver::connect(&game, &actor, stop.clone(), false)?;
+                        while let Ok(p) = pending.recv() {
+                            if stop.load(Ordering::Acquire) {
+                                break;
+                            }
+                            let reply = d.request(p)?;
+                            if send.send(Ok((d.pid(), reply))).is_err() {
+                                break;
+                            }
+                        }
+                        return Ok(());
+                    }
                     if let Some(r) = provider {
                         let mut client = crate::depot::Session::open(r, actor, stop.clone())?;
                         while let Ok(p) = pending.recv() {
@@ -180,6 +198,10 @@ impl Tools {
             self.link = Some(Link::start(
                 self.state.provider.as_deref().cloned(),
                 self.actor.clone(),
+                p["game"]
+                    .as_str()
+                    .filter(|id| self.state.drivers.iter().any(|g| g == id))
+                    .map(String::from),
             )?);
         }
         self.cmd += 1;
@@ -685,6 +707,10 @@ impl Tools {
                     .catalog
                     .lookup(title)
                     .context("请指定已安装的游戏。")?;
+                ensure!(
+                    !self.state.drivers.contains(&g.id),
+                    "独立驱动请使用 /play 训练游戏 加游戏名"
+                );
                 if !matches!(action, "status" | "history") {
                     let hint = match action {
                         "rust" => {

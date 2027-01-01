@@ -36,7 +36,12 @@ try {
     "Kit inventory $kits"
     foreach ($g in $games) {
         if ($g.runtime -eq 'kit' -and !$kits.Contains($g.title)) {$failed+=$g.id}
-        if ($g.runtime -ne 'arcade') {continue}
+        if ($g.runtime -notin 'arcade','driver') {continue}
+        if ($g.runtime -eq 'driver') {
+            $train=& $exe --extension-test play "训练游戏 $($g.title)" 2>&1|Out-String
+            if ($LASTEXITCODE -or $train -notmatch '24 局对照') {throw "Training failed $train"}
+            "PASS driver training $train"
+        }
         if ($g.driver -eq 'path-v1') {
             & node "$PSScriptRoot/check-turn.mjs" "$work/play/dist/capabilities/haiyue.partner"
             if ($LASTEXITCODE) {$failed+=$g.id}

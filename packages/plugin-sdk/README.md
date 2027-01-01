@@ -1,5 +1,7 @@
 # P02 与 P03 · 插件 SDK 和游戏分发
 
+以下内容记录 P02/P03 的协议及历史验收。正式源与新增原生驱动见 [P04](../../P04.md)。
+
 ## P02 交付约定
 
 插件通过 npm Workspaces 注册。仓库使用 independent 版本，每个插件必须有独立的私有包名、三段数字版本、servant 声明、validate、test、build。SDK 自身是开发工具，不进入发行目录。

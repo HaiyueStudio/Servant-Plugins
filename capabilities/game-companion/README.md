@@ -2,6 +2,10 @@
 
 独立 Windows 陪玩扩展。Rust 工程可以在没有宿主源码、形象包或外部 Games 目录的情况下构建。运行环境需要 Windows x64、MSVC Rust stable、Windows SDK、PowerShell 7.4+ 和 WebView2。
 
+## 插件中心
+
+0.43 支持 `/play 插件中心`、签名目录、手动回退和按需启用的后台自动更新。参见 [P04](../../P04.md)。新式原生驱动按运行时清单发现，在独立 AppContainer 内运行。
+
 ## 构建和安装
 
 以下命令在本工作区目录执行。通过仓库根目录构建 ZIP 时使用 `npm run build:play`。外部 Games 研发脚本预期该仓库与 Servant-Plugins 同级。运行时也可用 `HAIYUE_GAMES_ROOT` 指定 Games 仓库根目录，源码指纹不一致会停止该候选的生成。

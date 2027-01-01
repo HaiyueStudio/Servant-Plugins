@@ -1,15 +1,18 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
- [Parameter(Mandatory,Position=0)][ValidateSet('Connect','Available','List','Install','Upgrade','Rollback','Uninstall','Verify')][string]$Action,
+ [Parameter(Mandatory,Position=0)][ValidateSet('Connect','Available','List','Install','Upgrade','Rollback','Uninstall','Verify','Online','Auto','EnableAuto','DisableAuto','Status')][string]$Action,
  [Parameter(Position=1)][ValidatePattern('^[a-z0-9-]{1,59}$')][string]$Game,
- [string]$Catalog,[string]$Sha256
+ [string]$Catalog,[string]$Sha256,[string]$Tag,[switch]$Scheduled
 )
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $root=Join-Path $env:LOCALAPPDATA 'HaiyuePet/adapters'
 $releases=Join-Path $root 'releases'
 $source=Join-Path $root 'source.json'
+. "$PSScriptRoot/online.ps1"
+$floorFile=Join-Path $root 'release.json'
+$autoFile=Join-Path $root 'automatic.json'
 $index=Join-Path $root 'state.json'
 function Assert-Plain($path) {
     if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw 'Unexpected link'}
@@ -66,6 +69,11 @@ function Assert-Descriptor($p) {
     if ($p.api -ne 1 -or $p.kind -cne 'game' -or $p.id -cnotmatch '^game\.[a-z0-9-]{1,59}$' -or
         $p.version -cnotmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$' -or
         $p.name -cne ('@servant/game-'+$p.id.Substring(5)) -or !$p.title -or $p.title -match '[\x00-\x1f]' -or $p.title.Length -gt 80) {throw 'Invalid game descriptor'}
+    if ($p.runtime -eq 'driver') {
+        if ($p.contract -cne 'game.session/v1' -or $p.requires.Count -ne 1 -or $p.requires[0] -cne 'play/adapters-v2' -or
+            $p.entry -cne 'provider/plugin.json' -or $p.driver -cne ('adapter.'+$p.id.Substring(5))) {throw 'Invalid independent driver'}
+        return
+    }
     $contract=if ($p.runtime -eq 'kit') {'game.kit/v1'} else {'game.session/v1'}
     if ($p.contract -cne $contract -or $p.requires.Count -ne 1 -or $p.requires[0] -cne 'play/adapters-v1') {throw 'Unsupported adapter contract'}
     $entry=if ($p.id -ceq 'game.tank-battle') {'index.html'} else {$p.id.Substring(5)+'/index.html'}
@@ -98,6 +106,7 @@ function Test-Release($dir,$r,[string]$slug) {
     foreach ($item in $m.files) {
         Assert-Path $item.path
         if ($m.runtime -eq 'arcade' -and $item.path -notmatch '\.(html|css|js|png|jpg|glb|wasm|wav|ogg|json|txt|md|doc)$|^LICENSE$') {throw 'Unsupported game resource'}
+        if ($m.runtime -eq 'driver' -and $item.path -cnotin 'provider/plugin.json','provider/driver.exe') {throw 'Unexpected driver member'}
         if ($m.runtime -eq 'provider' -and $item.path -cnotin 'provider/plugin.json','provider/relay-plus.exe') {throw 'Unexpected provider file'}
         if ($m.runtime -eq 'kit' -and $item.path.Contains('/')) {throw 'Unexpected native path'}
         $seen.Add($item.path,$true)
@@ -108,11 +117,14 @@ function Test-Release($dir,$r,[string]$slug) {
     $required=switch ($r.runtime) {
         'arcade' {'index.html','bundle.js'}
         'kit' {'kit.json','game-runtime.exe'}
+        'driver' {'provider/plugin.json','provider/driver.exe'}
         'provider' {'provider/plugin.json','provider/relay-plus.exe'}
     }
     foreach ($name in $required) {if (!$seen.ContainsKey($name)) {throw "Missing $name"}}
     if ($m.runtime -ne 'arcade') {
         $native=Read-Record (Join-Path $dir $m.entry)
+        if ($m.runtime -eq 'driver' -and ($native.entry -cne 'driver.exe' -or $native.version -cne $m.version -or
+            $native.permissions.Count -ne 2 -or $native.permissions[0] -cne 'game.window' -or $native.permissions[1] -cne 'presentation.suggest')) {throw 'Unexpected driver permissions'}
         if ($native.id -cne $m.driver -or ($m.runtime -eq 'kit' -and $native.game -cne $slug) -or
             ($m.runtime -eq 'provider' -and $native.entry -cne 'relay-plus.exe')) {throw 'Native driver mismatch'}
     }
@@ -165,6 +177,57 @@ foreach ($dir in (Split-Path $root),$root,$releases) {
     [void][IO.Directory]::CreateDirectory($dir)
     Assert-Plain $dir
 }
+function Read-Floor {
+    if (Test-Path -LiteralPath $floorFile) {return (Read-Record $floorFile)}
+    return @{sequence=0}
+}
+function Get-TrustedCatalog($envlp) {
+    $floor=Read-Floor
+    $release=Confirm-Release $envlp $floor.sequence
+    if ($release.sequence -eq $floor.sequence -and $envlp.payload -cne $floor.payload) {throw '相同序号的目录内容已改变'}
+    return $release
+}
+function Read-Source {
+    $repo=Read-Record $source
+    if ($repo.url -eq 'github') {
+        $signed=Get-TrustedCatalog $repo.envelope
+        $repo.games=@{}
+        foreach ($item in $signed.plugins) {
+            if ($item.kind -ceq 'game') {$repo.games.Add($item.id.Substring(5),$item)}
+        }
+    }
+    return $repo
+}
+if ($Action -eq 'Auto') {
+    if (!(Test-Path -LiteralPath $autoFile)) {return}
+    $config=Read-Record $autoFile
+    if (!$config.enabled) {
+        if (!$Scheduled) {& $MyInvocation.MyCommand.ScriptBlock Online}
+        return
+    }
+    if ($Scheduled -and [long]$config.next -gt [datetimeoffset]::UtcNow.ToUnixTimeSeconds()) {return}
+    $invoke=$MyInvocation.MyCommand.ScriptBlock
+    & $invoke Online
+    $repo=Read-Source
+    if ($repo.url -ne 'github') {throw '自动更新只支持签名源'}
+    if (Test-Path -LiteralPath $index) {
+        $installed=(Read-Record $index).games
+        foreach ($key in $installed.Keys) {
+            $slot=$installed[$key]
+            $new=$repo.games[$key]
+            if ($new -and $slot.active.signed -and !$slot.hold -and $slot.active.runtime -in 'arcade','driver' -and
+                [version]$new.version -gt [version]$slot.active.version) {
+                & $invoke Upgrade $key -Scheduled
+            }
+        }
+    }
+    if ((Read-Record $autoFile).enabled) {
+        Write-Atomic $autoFile @{enabled=$true;next=[datetimeoffset]::UtcNow.AddHours(6).ToUnixTimeSeconds()}
+    }
+    '自动更新检查完成'
+    return
+}
+if ($Action -eq 'Online') {$envelope=Get-SignedRelease $Tag}
 $lock=[IO.File]::Open((Join-Path $root 'manager.lock'),'OpenOrCreate','ReadWrite','None')
 $token=[guid]::NewGuid().ToString('N')
 $tmp=Join-Path $root "$token.tmp"
@@ -172,10 +235,31 @@ $stage=Join-Path $releases "stage-$token"
 try {
     $state=if (Test-Path -LiteralPath $index) {Read-Record $index} else {@{schema=1;games=@{}}}
     if ($state.schema -ne 1 -or $state.games -isnot [Collections.IDictionary]) {throw 'Broken state'}
-    if ($Action -eq 'Connect') {
+    if ($Action -in 'EnableAuto','DisableAuto') {
+        if ($Action -eq 'EnableAuto' -and (Read-Source).url -ne 'github') {throw '请先连接签名目录'}
+        Write-Atomic $autoFile @{enabled=($Action -eq 'EnableAuto');next=0}
+        "$Action OK"
+        return
+    }
+    if ($Action -eq 'Status') {
+        $repo=@{games=@{}}
+        $warning=''
+        if (Test-Path -LiteralPath $source) {
+            try {$repo=Read-Source} catch {$warning=$_.Exception.Message}
+        }
+        $auto=(Test-Path -LiteralPath $autoFile) -and (Read-Record $autoFile).enabled
+        $items=if ($repo.url -eq 'github') {(Get-TrustedCatalog $repo.envelope).plugins} else {@($repo.games.Values)}
+        @{warning=$warning;tag=$repo.tag;auto=$auto;plugins=@($items);installed=$state.games}|ConvertTo-Json -Depth 14 -Compress
+        return
+    }
+    if ($Action -in 'Connect','Online') {
+        if ($Action -eq 'Online') {
+            $c=Get-TrustedCatalog $envelope
+        } else {
         if ($Catalog -notmatch '^https?://') {$Catalog=(Resolve-Path -LiteralPath $Catalog).Path}
         Receive-File $Catalog $tmp 1MB $Sha256
         $c=Read-Record $tmp
+        }
         if ($c.format -ne 1 -or $c.plugins.Count -gt 256) {throw 'Invalid catalog'}
         $available=@{}
         $drivers=@{}
@@ -188,7 +272,14 @@ try {
             $drivers.Add($p.driver,$true)
         }
         if (!$available.Count) {throw 'Empty game catalog'}
-        Write-Atomic $source @{url=$Catalog;sha256=$Sha256;games=$available}
+        if ($Action -eq 'Online') {
+            Write-Atomic $floorFile @{sequence=$c.sequence;payload=$envelope.payload}
+            Write-Atomic $source @{url='github';tag=$c.tag;envelope=$envelope}
+            "已验证签名 $($c.tag)"
+        } else {
+            Write-Atomic $source @{url=$Catalog;sha256=$Sha256;games=$available}
+            Write-Atomic $autoFile @{enabled=$false;next=0}
+        }
         "已连接 $($available.Count) 个游戏包"
         return
     }
@@ -203,7 +294,7 @@ try {
     }
     if ($Action -in 'Available','Install','Upgrade') {
         if (!(Test-Path -LiteralPath $source)) {throw '请先通过 adapters.ps1 Connect 配置可信目录'}
-        $repo=Read-Record $source
+        $repo=Read-Source
         if ($Action -eq 'Available') {
             foreach ($key in ($repo.games.Keys|Sort-Object)) {
                 $p=$repo.games[$key]
@@ -222,6 +313,7 @@ try {
     } elseif ($Action -eq 'Rollback') {
         if (!$slot.previous) {throw '没有可回退的版本'}
         Test-Release (Get-ReleaseDir $slot.previous) $slot.previous $Game
+        $slot.hold=$true
         $slot.active,$slot.previous=$slot.previous,$slot.active
     } else {
         if ($Action -eq 'Install' -and $slot) {throw '请使用升级游戏'}
@@ -233,12 +325,17 @@ try {
         foreach ($key in $state.games.Keys) {
             if ($key -cne $Game -and $state.games[$key].active.driver -ceq $p.driver) {throw 'Duplicate driver'}
         }
+        if ($Scheduled -and ($repo.url -ne 'github' -or !$slot.active.signed -or $slot.hold -or !(Read-Record $autoFile).enabled)) {throw '自动升级已暂停'}
+        if ($repo.url -eq 'github') {
+            Save-SignedAsset $p $tmp
+        } else {
         $url=if ($repo.url -match '^https?://') {[uri]::new([uri]$repo.url,$p.file).AbsoluteUri}
              else {Join-Path (Split-Path -LiteralPath $repo.url) $p.file}
         Receive-File $url $tmp $p.bytes $p.sha256
+        }
         if ((Get-Item -LiteralPath $tmp).Length -ne $p.bytes) {throw 'Truncated package'}
         Expand-Release $tmp $stage $p
-        $r=@{manifest=(Get-FileHash -LiteralPath "$stage/manifest.json").Hash.ToLowerInvariant()}
+        $r=@{signed=($repo.url -eq 'github');manifest=(Get-FileHash -LiteralPath "$stage/manifest.json").Hash.ToLowerInvariant()}
         foreach ($key in 'version','sha256','driver','runtime','entry','title') {$r[$key]=$p[$key]}
         Test-Release $stage $r $Game
         $dir=Get-ReleaseDir $r

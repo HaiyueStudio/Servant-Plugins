@@ -28,6 +28,7 @@ struct Release {
 #[derive(Deserialize)]
 struct Manifest {
     api: u32,
+    title: String,
     id: String,
     kind: String,
     version: String,
@@ -88,6 +89,27 @@ fn open(slug: &str, r: &Release) -> Result<(PathBuf, Manifest)> {
         "不兼容的游戏包"
     );
     Ok((dir, m))
+}
+pub fn revision() -> Result<String> {
+    let file = root()?.join("state.json");
+    if file.try_exists()? {
+        Ok(hash(&read(&file, 1 << 20)?))
+    } else {
+        Ok(String::new())
+    }
+}
+pub fn drivers() -> Result<Vec<(String, String)>> {
+    let mut list = Vec::new();
+    for (slug, slot) in state()? {
+        let r = slot.active;
+        if r.runtime == "driver"
+            && r.driver == format!("adapter.{slug}")
+            && let Ok((_, m)) = open(&slug, &r)
+        {
+            list.push((slug, m.title));
+        }
+    }
+    Ok(list)
 }
 pub fn installed() -> Result<Vec<String>> {
     Ok(state()?

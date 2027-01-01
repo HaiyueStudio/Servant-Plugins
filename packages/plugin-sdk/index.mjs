@@ -4,7 +4,7 @@ import {join,basename} from 'node:path';
 import {createHash} from 'node:crypto';
 
 export const api = 1;
-const runtimes = {avatar:['hya'],capability:['native'],game:['arcade','kit','provider']};
+const runtimes = {avatar:['hya'],capability:['native'],game:['arcade','kit','provider','driver']};
 export function safePath(s) {
   return typeof s === 'string' && s.length <= 180 && s.split('/').every(p =>
     /^[a-z0-9_-][a-z0-9_.-]*$/i.test(p) && !p.endsWith('.') &&
@@ -22,14 +22,15 @@ export function descriptor(pkg) {
     const slug = s.id.slice(5);
     assert(/^game\.[a-z0-9-]+$/.test(s.id) && name === '@servant/game-' + slug);
     assert(typeof s.title === 'string' && s.title.length <= 80 && s.title.trim() && !/[\x00-\x1f]/.test(s.title));
-    const valid = {arcade:/^[a-z0-9-]+-v\d+$/,kit:/^local\.[a-z0-9-]+$/,provider:/^[a-z0-9-]+\.[a-z0-9-]+$/};
+    const valid = {driver:/^adapter\.[a-z0-9-]+$/,arcade:/^[a-z0-9-]+-v\d+$/,kit:/^local\.[a-z0-9-]+$/,provider:/^[a-z0-9-]+\.[a-z0-9-]+$/};
     assert(valid[s.runtime].test(s.driver));
-    const entry = {arcade:(slug === 'tank-battle' ? '' : slug + '/') + 'index.html', kit:'kit.json',provider:'provider/plugin.json'};
+    if (s.runtime==='driver') assert.equal(s.driver,'adapter.'+slug);
+    const entry = {driver:'provider/plugin.json',arcade:(slug === 'tank-battle' ? '' : slug + '/') + 'index.html', kit:'kit.json',provider:'provider/plugin.json'};
     assert.equal(s.entry, entry[s.runtime]);
     Object.assign(base,{title:s.title,driver:s.driver});
   } else assert.equal(s.entry,s.kind === 'avatar' ? 'avatar.json' : 'dist/servant-play.exe');
-  const contract={arcade:'game.session',kit:'game.kit',provider:'game.session',native:'desktop.extension',hya:'avatar'};
-  return {...base,contract:contract[s.runtime]+'/v1',requires:s.kind==='game'?['play/adapters-v1']:[]};
+  const contract={driver:'game.session',arcade:'game.session',kit:'game.kit',provider:'game.session',native:'desktop.extension',hya:'avatar'};
+  return {...base,contract:contract[s.runtime]+'/v1',requires:s.kind==='game'?[s.runtime==='driver'?'play/adapters-v2':'play/adapters-v1']:[]};
 }
 export function checkArcade(dir, driver) {
   const base = join(dir,'content');
@@ -61,9 +62,14 @@ export function manifest(pkg, inventory) {
     return {path,bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
   });
   assert(files.some(f => f.path === (d.runtime === 'arcade' ? basename(d.entry) : d.entry)));
-  if (d.runtime==='kit' || d.runtime==='provider') {
+  if (['kit','provider','driver'].includes(d.runtime)) {
     const m=JSON.parse(readFileSync(inventory[d.entry],'utf8'));
     assert.equal(m.id,d.driver);
+    if (d.runtime==='driver') {
+      assert.equal(m.version,d.version);
+      assert.equal(m.entry,'driver.exe');
+      assert.deepEqual(m.permissions,['game.window','presentation.suggest']);
+    }
     if (d.runtime==='kit') {
       assert.equal(m.game,d.id.slice(5));
       assert.equal(m.name,d.title);

@@ -25,7 +25,9 @@
     "check:delivery": "node tools/check-delivery.mjs",
     "check:games": "pwsh -NoProfile -File tools/check-games.ps1",
     "check:integrity": "pwsh -NoProfile -File tools/check-integrity.ps1",
-    "check:build": "pwsh -NoProfile -File tools/check-build.ps1"
+    "check:build": "pwsh -NoProfile -File tools/check-build.ps1",
+    "check:online": "pwsh -NoProfile -File tools/check-online.ps1",
+    "check:signatures": "pwsh -NoProfile -File tools/check-signatures.ps1"
   },
   "devDependencies": {
     "lerna": "10.1.3"
