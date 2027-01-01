@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "mode": "built-in image_gen",
+  "source": "Original equirectangular landscapes generated for Frontline FPS",
+  "files": [
+    {
+      "path": "dust-route.png",
+      "bytes": 1909062,
+      "sha256": "ed6065c336295b92dffdb8dd3833408b020b228191b53a7c45d833c596a20b98",
+      "width": 1774,
+      "height": 887,
+      "prompt": "Create ONE seamless 360 degree equirectangular environment map, exact 2:1 landscape aspect ratio, full bleed latitude-longitude panorama for a 3D game's sky sphere. Horizon straight across at the vertical midpoint, wrapping cleanly left to right. Full sky from zenith to horizon in upper half, distant landscape continuing to simple textured ground in lower half. Keep all landmarks on the distant horizon, no close foreground objects. Architectural forms and mountains should have clean, sculpted planes, rich cinematic atmospheric depth and restrained hand-painted realism, like a high quality stylized 3D game environment. The sky is the protagonist. Stage dramatic clouds and luminous color at 15-40 degrees above the horizon where the camera looks. Make the very top an even sky color, no objects touching the zenith, left and right edges must join in matching color and terrain. No people, no characters, no vehicles, no weapons, no text, no logos, no UI, no borders, no labels, no cubemap tiles. SUNLIT SAHARA CITADEL. From an empty desert hill high above a sprawling sandstone city of warm ocher flat rooftops with a few turquoise glazed domes, graceful slender towers and palms. Beyond, hazy layers of massive peach sandstone escarpments. Bright sunlit midday. A deep azure blue sky fading to a pale warm golden haze at the horizon. Sweeping high altitude broken ivory cotton clouds with luminous warm cream rims, diagonal wispy cirrus. Sand dust in the distance. Soft directional sunlight from the left. Sun itself outside the composition. Relaxed wide open atmosphere. Dry sandy plateau below."
+    },
+    {
+      "path": "ice-arena.png",
+      "bytes": 1943128,
+      "sha256": "93c45db3f80a121ad894410cd018b3e98e69e293192fbe7ffd695faf7a23565d",
+      "width": 1774,
+      "height": 887,
+      "prompt": "Create ONE seamless 360 degree equirectangular environment map, exact 2:1 landscape aspect ratio, full bleed latitude-longitude panorama for a 3D game's sky sphere. Horizon straight across at the vertical midpoint, wrapping cleanly left to right. Full sky from zenith to horizon in upper half, distant landscape continuing to simple textured ground in lower half. Keep all landmarks on the distant horizon, no close foreground objects. Architectural forms and mountains should have clean, sculpted planes, rich cinematic atmospheric depth and restrained hand-painted realism, like a high quality stylized 3D game environment. The sky is the protagonist. Stage dramatic clouds and luminous color at 15-40 degrees above the horizon where the camera looks. Make the very top an even sky color, no objects touching the zenith, left and right edges must join in matching color and terrain. No people, no characters, no vehicles, no weapons, no text, no logos, no UI, no borders, no labels, no cubemap tiles. POLAR GLACIER at blue hour. A spectacular remote frozen alpine basin, distant jagged snow covered mountains and ice blue glacier ridges rising 15 to 24 degrees above the horizon all around, their tips catching delicate peach pink alpenglow. A luminous arcing ribbon of mint green and cyan aurora borealis flowing across a deep sapphire and indigo sky, translucent soft vertical light curtains, a sprinkling of crisp pinprick stars, delicate low lavender clouds and pockets of icy mist. No buildings. Silvery snowfield with frosted cracks below. Bright, clear, airy light on the snow. Vast sense of scale."
+    },
+    {
+      "path": "swarm-outpost.png",
+      "bytes": 1830125,
+      "sha256": "f5d84a449c59109b622e79d25a65fc341cef0c7c875726d6892d85df57086b4f",
+      "width": 1774,
+      "height": 887,
+      "prompt": "Create ONE seamless 360 degree equirectangular environment map, exact 2:1 landscape aspect ratio, full bleed latitude-longitude panorama for a 3D game's sky sphere. Horizon straight across at the vertical midpoint, wrapping cleanly left to right. Full sky from zenith to horizon in upper half, distant landscape continuing to simple textured ground in lower half. Keep all landmarks on the distant horizon, no close foreground objects. Architectural forms and mountains should have clean, sculpted planes, rich cinematic atmospheric depth and restrained hand-painted realism, like a high quality stylized 3D game environment. The sky is the protagonist. Stage dramatic clouds and luminous color at 15-40 degrees above the horizon where the camera looks. Make the very top an even sky color, no objects touching the zenith, left and right edges must join in matching color and terrain. No people, no characters, no vehicles, no weapons, no text, no logos, no UI, no borders, no labels, no cubemap tiles. TWILIGHT ON A REMOTE EXOPLANET. Vast burnt sienna desert canyon with layered red rock mesas and soaring eroded stone spires, deep crimson ravines dissolving into smoky violet haze. A single huge yet distant softly cratered pale ochre planet hanging in the sky at about 32 degrees above the horizon slightly right of center (diameter about 23 degrees), its lower rim fades into luminous dust and cloud. Raked light from a spectacular amber sunset, streaks of incandescent coral outlining banks of moody purple clouds, becoming deep plum and navy higher up, fading into a few stars. No buildings. Quiet dark rusty red stone plateau below. Epic atmospheric science-fiction frontier mood."
+    }
+  ]
+}

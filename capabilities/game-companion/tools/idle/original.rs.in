@@ -1,0 +1,6 @@
+use crate::hya::Pose;
+
+// The only optimization surface exposed to the developer workbench.
+pub fn needed(last: Option<(Pose, i32)>, next: Pose, size: i32, _idle: bool) -> bool {
+    last != Some((next, size))
+}

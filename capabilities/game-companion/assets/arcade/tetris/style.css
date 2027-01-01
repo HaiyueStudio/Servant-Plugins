@@ -1,0 +1,3 @@
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#03050d}canvas{display:block;width:100%;height:100%;touch-action:none}#result{display:none}
+    .pet-plan{position:fixed;left:12px;bottom:9px;padding:7px 12px;pointer-events:none;z-index:5;background:#102139ed;color:#f4faff;border-left:3px solid #51e7df;border-radius:6px;font:600 13px/1.35 system-ui}
+  

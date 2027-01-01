@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "license": "MIT",
+  "source": "Original deterministic DSP synthesis; no external recordings or samples.",
+  "generator": "node --experimental-strip-types scripts/generate-frontline-audio.mjs",
+  "sourceFingerprints": {
+    "scripts/generate-frontline-audio.mjs": "71b07a304931d9272068401eaf0f945609a6c10bacd78e95564999d339aca3a0",
+    "games/frontline-fps/audio/cues.ts": "6b065a63b8bd1b47ac166aa453428adf680d5c54d202a0ae22b6e9bcaba5d8e2"
+  },
+  "files": [
+    {
+      "path": "rifle.wav",
+      "bytes": 31796,
+      "sha256": "ad92e27588e5933456cbf8d64a5c26d27fd8ac1a7a952eaaa7c017ae6abd6b0d",
+      "duration": 0.36,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "pistol.wav",
+      "bytes": 24742,
+      "sha256": "df7959c0f5e9ae67da4b7e80653cda711dbabdf30de001706d4c11e1c408d6f7",
+      "duration": 0.28,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "sniper.wav",
+      "bytes": 75014,
+      "sha256": "a757d585a98f28a531956bde6f2b56be893a5ee0c52be6e9818a4baa2ceb2068",
+      "duration": 0.85,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "impact.wav",
+      "bytes": 22976,
+      "sha256": "0f28735e6435a9ed7bf2203fa721ee4fb7277dd62c32115d24ca4b3eea4745a8",
+      "duration": 0.26,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "hurt.wav",
+      "bytes": 28268,
+      "sha256": "1fb4a45b08ef27b7e73cc55cdb987580b03d88c05e982fb6a23885357716fee6",
+      "duration": 0.32,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "explosion.wav",
+      "bytes": 194086,
+      "sha256": "575b08bd5bb98688a2c9412fe5ff3fa4d05717629bd1156d5f78df6041fa0571",
+      "duration": 2.2,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "reload.wav",
+      "bytes": 28268,
+      "sha256": "b557ced5f4bac5ad4c06437bc896f05ccdc28ab601f3e399c92a488f4d76f9b7",
+      "duration": 0.32,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "flashbang.wav",
+      "bytes": 158804,
+      "sha256": "0d0361150d70ef9ea355654afcd3bc8afc6a94b4e51b8de88681d22c4a108471",
+      "duration": 1.8,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "smoke.wav",
+      "bytes": 105884,
+      "sha256": "08a506aed74a6d8e98eb8434c14a1f46fb32d4f82c8f533217f7802dae6e2518",
+      "duration": 1.2,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "hmg.wav",
+      "bytes": 33560,
+      "sha256": "4e4f165fb3e3f2c11cf719cbf76269d19eb8d7310b0476d3a3a4851c9a37137c",
+      "duration": 0.38,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "chamber.wav",
+      "bytes": 40616,
+      "sha256": "a21e30ede2ac5686efc1e7c6f3eaa56d44e7d1b176cc5dbbf335374b780536f1",
+      "duration": 0.46,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    },
+    {
+      "path": "shotgun.wav",
+      "bytes": 75896,
+      "sha256": "b3bfdd30e238d08e8129489852236173255f9808aeb68fb20d9a337ac0faddfa",
+      "duration": 0.86,
+      "sampleRate": 44100,
+      "channels": 1,
+      "bitsPerSample": 16
+    }
+  ]
+}

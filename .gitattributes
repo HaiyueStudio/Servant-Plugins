@@ -1,0 +1,2 @@
+# Keep byte-identical inputs for embedded resources, package pins and replay fixtures.
+* -text

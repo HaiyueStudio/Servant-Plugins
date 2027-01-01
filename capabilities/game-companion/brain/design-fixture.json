@@ -1,0 +1,15 @@
+{
+  "tactics": ["0120123K17532","0231032K43102","0112103K50713","0321231K13651"],
+  "mine-v1": ["W1DHS3102","W1DSH4258","W1DCHS2512","W1DHCH8314"],
+  "globe-v1": ["W1DHS3102","W1DSH4258","W1DCHS2512","W1DHCH8314"],
+  "sudoku-v1": ["P2Ga", "P2La9MdA", "P2Ba5Md8MAeS", "P2BadAhA"],
+  "gems-v1": ["P2GagA", "P2LfeA", "P2Bab8MAgA", "P2BahM"],
+  "blocks-v1": ["P2Ga8Mc7MSbS", "P2La9Mc9MSbSdS", "P2Ba6Mc9MSdSeS", "P2Lh2McQSeS"],
+  "merge-v1": [
+    "P1Ga6Mb8MAc4MAd2MAe9MAf7MAg2MA",
+    "P1Ga9Mb5MAc8MAe9M9MAf6MAh3MA",
+    "P1La4Mb9MAc6MAd3MAe8MAf9MAg4MAh2MA",
+    "P1La5Mb7MAc3MAd4MAe7MAf9M2MAg6MAh4MA"
+  ],
+  "crate-v1": ["P1LcdA4Mb7MAe2MAfA", "P1GcdA4Mb9MAf2MA", "P1LcdN5Mb6MAeAf2MA", "P1LcdAb2MA3MfAh2MA"]
+}

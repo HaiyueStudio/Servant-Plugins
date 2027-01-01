@@ -1,0 +1,5 @@
+
+    html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#101b22}
+    canvas{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
+    #status{position:fixed;top:45%;left:10%;width:80%;text-align:center;color:#e5d2b1;font:16px 'Microsoft YaHei',sans-serif;white-space:pre-wrap}
+  

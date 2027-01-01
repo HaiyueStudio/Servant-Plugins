@@ -1,0 +1,159 @@
+{
+  "avatar_format": 1,
+  "id": "haiyue.swordsman",
+  "version": "1.0.0",
+  "name": "凛 · 像素剑士",
+  "author": "Haiyue",
+  "license": "personal-preview",
+  "profile": "hya1-v3-sprite-512",
+  "anchors": {
+    "head": [
+      0.5,
+      0.265
+    ],
+    "feet": [
+      0.5,
+      0.92
+    ]
+  },
+  "pages": {
+    "idle": {
+      "image": "idle.png",
+      "binding": "frost"
+    },
+    "think": {
+      "image": "think.png",
+      "binding": "frost"
+    },
+    "pat": {
+      "image": "pat.png",
+      "binding": "frost"
+    },
+    "typing": {
+      "image": "typing.png",
+      "binding": "frost"
+    },
+    "controller": {
+      "image": "controller.png",
+      "binding": "frost"
+    },
+    "celebrate": {
+      "image": "celebrate.png",
+      "binding": "frost"
+    },
+    "praise": {
+      "image": "praise.png",
+      "binding": "frost"
+    },
+    "sleep": {
+      "image": "sleep.png",
+      "binding": "frost"
+    },
+    "eat": {
+      "image": "eat.png",
+      "binding": "frost"
+    },
+    "play": {
+      "image": "play.png",
+      "binding": "frost"
+    },
+    "run": {
+      "image": "run.png",
+      "binding": "frost"
+    },
+    "sad": {
+      "image": "sad.png",
+      "binding": "frost"
+    },
+    "carry": {
+      "image": "carry.png",
+      "binding": "frost"
+    }
+  },
+  "clips": {
+    "idle": {
+      "page": "idle",
+      "file": "idle.hya"
+    },
+    "wave": {
+      "page": "idle",
+      "file": "wave.hya"
+    },
+    "think": {
+      "page": "think",
+      "file": "think.hya"
+    },
+    "pat": {
+      "page": "pat",
+      "file": "pat.hya"
+    },
+    "typing": {
+      "page": "typing",
+      "file": "typing.hya"
+    },
+    "controller": {
+      "page": "controller",
+      "file": "controller.hya"
+    },
+    "celebrate": {
+      "page": "celebrate",
+      "file": "celebrate.hya"
+    },
+    "praise": {
+      "page": "praise",
+      "file": "praise.hya"
+    },
+    "sleep": {
+      "page": "sleep",
+      "file": "sleep.hya"
+    },
+    "eat": {
+      "page": "eat",
+      "file": "eat.hya"
+    },
+    "play": {
+      "page": "play",
+      "file": "play.hya"
+    },
+    "run": {
+      "page": "run",
+      "file": "run.hya"
+    },
+    "sad": {
+      "page": "sad",
+      "file": "sad.hya"
+    },
+    "carry": {
+      "page": "carry",
+      "file": "carry.hya"
+    },
+    "lift": {
+      "page": "carry",
+      "file": "carry.hya"
+    },
+    "tap": {
+      "page": "idle",
+      "file": "wave.hya"
+    },
+    "toss": {
+      "page": "idle",
+      "file": "wave.hya"
+    },
+    "clap": {
+      "page": "praise",
+      "file": "praise.hya"
+    },
+    "ready": {
+      "page": "idle",
+      "file": "idle.hya"
+    },
+    "blast": {
+      "page": "sad",
+      "file": "sad.hya"
+    },
+    "ponder": {
+      "page": "think",
+      "file": "think.hya"
+    }
+  }
+}

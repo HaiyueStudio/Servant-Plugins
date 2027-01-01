@@ -1,0 +1,24 @@
+use crate::hya::Pose;
+
+// Compare against the last successful present, never the previous sample.
+// HYA time and UV stepping continue even when we reuse a composition frame.
+pub fn needed(last: Option<(Pose, i32)>, next: Pose, size: i32, idle: bool) -> bool {
+    let Some((shown, old_size)) = last else {
+        return true;
+    };
+    if old_size != size || shown == next {
+        return old_size != size;
+    }
+    if !idle
+        || shown.uv != next.uv
+        || shown.placement[0] != next.placement[0]
+        || shown.placement[2..] != next.placement[2..]
+        || next.placement[1] == 0.0
+    {
+        return true;
+    }
+    let y = shown.placement[1];
+    let target = next.placement[1];
+    let pixels = size as f32;
+    (y * pixels).round() != (target * pixels).round() || (y - target).abs() * pixels > MAX_DRIFT
+}

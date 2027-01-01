@@ -1,0 +1,25 @@
+Frontline FPS model credits — CC0 1.0 Universal
+
+SWAT character: Tomás Laulhé (Quaternius), Ultimate Modular Men Pack.
+Original pack and CC0 declaration:
+https://quaternius.com/packs/ultimatemodularcharacters.html
+Public GLB conversion: trebeljahr/quaternius-showcase,
+public/glb/modular_men/Swat.glb; Git blob ac1ea33eb1f12541acba6821bc8b266c9c5cb315.
+Game modifications: 1.75 m normalization, holding pose, four locomotion/stance
+animations and blue/tan uniform material variants. See prepare-frontline-character.mjs.
+
+Weapons from the 3DAssets.dev Mega Weapon Pack (CC0 1.0 Universal)
+https://3dassets.dev/packs/mega-weapon-pack
+Wood Stock Rifle, Long Slide Pistol, Bolt Sniper Classic Scoped,
+General Purpose MG and Pump Shotgun.
+The game uses simplified meshes, modified materials, new transforms,
+muzzle anchors and separate animated pump and bolt parts.
+See scripts/prepare-frontline-weapons.mjs and ../provenance.json.
+
+CC0 deed and legal code:
+https://creativecommons.org/publicdomain/zero/1.0/
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+The grenade and its color texture remain from Kenney Blaster Kit;
+their original license is retained separately as LICENSE-Kenney.txt.
+All source links, source hashes and runtime hashes are recorded in ../provenance.json.

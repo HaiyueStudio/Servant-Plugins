@@ -1,0 +1,2 @@
+body{background:#121f36;color:#f2f7ff;font:16px/1.72 "Microsoft YaHei UI",sans-serif;display:grid;place-items:center;height:100vh;margin:0}
+main{width:min(81vw,440px)}small{color:#82dfc8;letter-spacing:.12em}h1{font-size:26px;margin:14px 0}p{color:#bbcee9;font-size:14px}progress{width:100%;accent-color:#82dfc8;height:6px}

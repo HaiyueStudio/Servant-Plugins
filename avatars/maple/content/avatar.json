@@ -1,0 +1,153 @@
+{
+  "avatar_format": 1,
+  "id": "haiyue.maple",
+  "version": "1.0.0",
+  "name": "小枫",
+  "author": "Haiyue",
+  "license": "personal-preview",
+  "profile": "hya1-v3-sprite-512",
+  "anchors": {
+    "feet": [
+      0.5625,
+      0.93
+    ],
+    "head": [
+      0.56,
+      0.225
+    ]
+  },
+  "pages": {
+    "base": {
+      "image": "maple.png",
+      "binding": "maple"
+    },
+    "p0": {
+      "image": "p0.png",
+      "binding": "maple"
+    },
+    "p1": {
+      "image": "p1.png",
+      "binding": "maple"
+    },
+    "p2": {
+      "image": "p2.png",
+      "binding": "maple"
+    },
+    "p3": {
+      "image": "p3.png",
+      "binding": "maple"
+    },
+    "p4": {
+      "image": "p4.png",
+      "binding": "maple"
+    },
+    "p5": {
+      "image": "p5.png",
+      "binding": "maple"
+    },
+    "p6": {
+      "image": "p6.png",
+      "binding": "maple"
+    },
+    "p7": {
+      "image": "p7.png",
+      "binding": "maple"
+    }
+  },
+  "clips": {
+    "idle": {
+      "page": "base",
+      "file": "idle.hya"
+    },
+    "wave": {
+      "page": "base",
+      "file": "wave.hya"
+    },
+    "think": {
+      "page": "p0",
+      "file": "think.hya"
+    },
+    "sleep": {
+      "page": "p0",
+      "file": "sleep.hya"
+    },
+    "pat": {
+      "page": "p0",
+      "file": "pat.hya"
+    },
+    "play": {
+      "page": "p1",
+      "file": "play.hya"
+    },
+    "eat": {
+      "page": "p1",
+      "file": "eat.hya"
+    },
+    "controller": {
+      "page": "p2",
+      "file": "controller.hya"
+    },
+    "celebrate": {
+      "page": "p3",
+      "file": "celebrate.hya"
+    },
+    "praise": {
+      "page": "p3",
+      "file": "praise.hya"
+    },
+    "typing": {
+      "page": "p4",
+      "file": "typing.hya"
+    },
+    "run": {
+      "page": "p5",
+      "file": "run.hya",
+      "layout": "gesture-v1"
+    },
+    "lift": {
+      "page": "p5",
+      "file": "lift.hya",
+      "layout": "gesture-v1"
+    },
+    "carry": {
+      "page": "p5",
+      "file": "carry.hya",
+      "layout": "gesture-v1"
+    },
+    "toss": {
+      "page": "p5",
+      "file": "toss.hya",
+      "layout": "gesture-v1"
+    },
+    "clap": {
+      "page": "p5",
+      "file": "clap.hya",
+      "layout": "gesture-v1"
+    },
+    "ready": {
+      "page": "p5",
+      "file": "ready.hya",
+      "layout": "gesture-v1"
+    },
+    "sad": {
+      "page": "p5",
+      "file": "sad.hya",
+      "layout": "gesture-v1"
+    },
+    "tap": {
+      "page": "p5",
+      "file": "tap.hya",
+      "layout": "gesture-v1"
+    },
+    "blast": {
+      "page": "p6",
+      "file": "blast.hya",
+      "layout": "gesture-v1"
+    },
+    "ponder": {
+      "page": "p7",
+      "file": "ponder.hya",
+      "layout": "gesture-v1"
+    }
+  }
+}

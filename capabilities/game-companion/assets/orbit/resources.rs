@@ -1,0 +1,17 @@
+match path {
+"/index.html"=>("text/html; charset=utf-8",include_bytes!("index.html") as &[u8]),
+"/assets/audio/music.wav"=>("audio/wav",include_bytes!("assets/audio/music.wav") as &[u8]),
+"/assets/audio/impact.wav"=>("audio/wav",include_bytes!("assets/audio/impact.wav") as &[u8]),
+"/assets/audio/shatter.wav"=>("audio/wav",include_bytes!("assets/audio/shatter.wav") as &[u8]),
+"/assets/ui/music.svg"=>("image/svg+xml",include_bytes!("assets/ui/music.svg") as &[u8]),
+"/assets/ui/music-off.svg"=>("image/svg+xml",include_bytes!("assets/ui/music-off.svg") as &[u8]),
+"/assets/ui/pause.svg"=>("image/svg+xml",include_bytes!("assets/ui/pause.svg") as &[u8]),
+"/assets/ui/play.svg"=>("image/svg+xml",include_bytes!("assets/ui/play.svg") as &[u8]),
+"/assets/ui/life.svg"=>("image/svg+xml",include_bytes!("assets/ui/life.svg") as &[u8]),
+"/assets/ui/life-empty.svg"=>("image/svg+xml",include_bytes!("assets/ui/life-empty.svg") as &[u8]),
+"/assets/ui/button-icon.svg"=>("image/svg+xml",include_bytes!("assets/ui/button-icon.svg") as &[u8]),
+"/assets/ui/button-primary.svg"=>("image/svg+xml",include_bytes!("assets/ui/button-primary.svg") as &[u8]),
+"/assets/ui/hud-chip.svg"=>("image/svg+xml",include_bytes!("assets/ui/hud-chip.svg") as &[u8]),
+"/assets/ui/leaderboard.svg"=>("image/svg+xml",include_bytes!("assets/ui/leaderboard.svg") as &[u8]),
+_=>return None,
+}

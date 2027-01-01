@@ -1,0 +1,35 @@
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #f3efe7;
+      color: #243447;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    #wrap {
+      position: relative;
+      /* Match the orthographic scene's 900 × 600 design without stretching it. */
+      width: min(100vw, 150vh);
+      width: min(100vw, 150dvh);
+      aspect-ratio: 3 / 2;
+      flex: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    #wrap { container-type:inline-size }
+    .logic-card{position:absolute;top:20%;right:2%;width:23%;max-height:62%;overflow:auto;white-space:pre-line;
+      background:#fffdf7;border:1px solid #ddd4c2;border-radius:1.5cqw;color:#30445a;padding:1.8cqw;font:500 1.58cqw/1.7 system-ui}
+    .logic-card strong{display:block;color:#23599c;font-size:2cqw;margin-bottom:1cqw}
+    .pet-research{position:fixed;bottom:3%;right:3%;z-index:7;max-width:48vw;background:#143e67;color:white;padding:12px 17px;border:none;border-radius:12px;cursor:pointer}
+    .pet-plan{position:fixed;left:12px;bottom:9px;padding:7px 12px;pointer-events:none;z-index:5;background:#102139ed;color:#f4faff;border-left:3px solid #77572b;border-radius:6px;font:600 13px/1.35 system-ui}
+  

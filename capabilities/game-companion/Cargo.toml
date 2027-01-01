@@ -1,0 +1,107 @@
+[package]
+name = "servant-play"
+version = "0.41.0"
+default-run = "servant-play"
+edition = "2024"
+publish = false
+
+[dependencies]
+proc-macro2="1"
+syn={version="2",features=["full"]}
+wry = { version = "0.58.2", default-features = false }
+url = "2"
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+raw-window-handle = "0.6"
+windows-sys = {version = "0.61", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_UI_WindowsAndMessaging","Win32_UI_HiDpi","Win32_UI_Input_KeyboardAndMouse","Win32_System_StationsAndDesktops","Win32_System_SystemInformation","Win32_System_LibraryLoader","Win32_System_SystemServices","Win32_UI_Controls","Win32_UI_Controls_Dialogs","Win32_System_WindowsProgramming","Win32_System_RemoteDesktop","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_System_Com","Win32_Security_Authorization","Win32_Security_Isolation","Win32_System_IO","Win32_System_Threading","Win32_System_JobObjects","Win32_Security_Cryptography","Win32_System_Pipes","Win32_Storage_FileSystem","Win32_System_Diagnostics_Debug"]}
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+tiktoken-rs = "0.12.1"
+
+wasmi = {version="1", default-features=false, features=["std"]}
+sha2 = "0.10"
+
+wat="1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+[[bin]]
+name = "game-partner"
+path = "src/partner_entry.rs"
+test = false
+
+[[bin]]
+name = "relay-classic"
+path = "src/relay_classic.rs"
+test = false
+
+[[bin]]
+name = "relay-plus"
+path = "src/relay_plus.rs"
+test = false
+
+[[bin]]
+name="container-qa"
+path="tools/container-qa.rs"
+test=false
+
+[[bin]]
+name="calendar-runtime"
+path="src/calendar_runtime.rs"
+test=false
+
+[[bin]]
+name = "source-runtime"
+path = "src/source_runtime.rs"
+test = false
+
+[[bin]]
+name="orbit-runtime"
+path="src/orbit_runtime.rs"
+test=false
+
+[[bin]]
+name="maze-runtime"
+path="src/maze_runtime.rs"
+test=false
+
+[[bin]]
+name="strike-runtime"
+path="src/strike_runtime.rs"
+test=false
+
+[[bin]]
+name="ink-runtime"
+path="src/ink_runtime.rs"
+test=false
+
+[[bin]]
+name="race-runtime"
+path="src/race_runtime.rs"
+test=false
+
+[[bin]]
+name="fruit-runtime"
+path="src/fruit_runtime.rs"
+test=false
+
+[[bin]]
+name="arena-runtime"
+path="src/arena_runtime.rs"
+test=false
+
+[[bin]]
+name="cube-runtime"
+path="src/cube_runtime.rs"
+test=false
+
+[[bin]]
+name="paper-runtime"
+path="src/paper_runtime.rs"
+test=false

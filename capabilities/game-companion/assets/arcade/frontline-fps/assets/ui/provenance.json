@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "mode": "built-in image_gen",
+  "created": "2026-11-29",
+  "source": "Original image generated for Frontline FPS; no reference images.",
+  "prompt": "Use case: ui-mockup. Asset type: a production-ready transparent HUD icon atlas for a modern first-person tactical shooter. Create ONE 1024x512 PNG with exactly TWO evenly sized square cells side by side. Left cell: a bold, simple medical plus/cross representing health. Right cell: a bold symmetric shield representing armor. Each symbol occupies 65% of its own cell, precisely centered, with equal visual weight and generous transparent padding. Both icons are neutral ivory-white with a very subtle cool metallic bevel and crisp silhouettes; they must stay instantly recognizable when rendered at 28x28 pixels over a moving 3D game. Restrained tactical interface style, clean and polished. True transparent RGBA background, including the space around both symbols. No text, no numbers, no labels, no colored background, no grid, no watermark, no logos, no decorative objects, no glowing halo, no cast shadow outside the silhouette.",
+  "files": [
+    {
+      "path": "hud-icons.png",
+      "bytes": 567328,
+      "sha256": "b1bac5ba25d47af1078dfa37545a7b7728e4f88bbada242902a1d35774469e93",
+      "width": 1774,
+      "height": 887,
+      "format": "RGBA PNG",
+      "uvConvention": "offsetU, offsetV, sizeU, sizeV (Engine GuiImage)",
+      "uv": {
+        "health": [
+          0.04,
+          0.08,
+          0.42,
+          0.84
+        ],
+        "armor": [
+          0.54,
+          0.08,
+          0.42,
+          0.84
+        ]
+      }
+    },
+    {
+      "path": "outpost.png",
+      "bytes": 2295653,
+      "sha256": "70ef83d50ff778449816741f4f5570159ff8d527b30092d5b38481ae6c11d0c8",
+      "width": 2172,
+      "height": 724,
+      "prompt": "Create a wide panoramic landscape illustration for the menu header of an original tactical arena video game. 3:1 composition, full bleed. An empty stylized desert training outpost at dawn. On the RIGHT HALF a cluster of angular ochre sandstone buildings with arched doorway, stacked supply crates, striped awnings, rooftop antenna and a striking satellite dish silhouette on top of a square watchtower, golden warm backlight, layers of distant dusty mountains against a soft pale cyan sky with a warm ivory sun behind the tower. On the LEFT HALF deep midnight teal shadows from a large foreground arch and wall with a subtle topographic contour motif fading into the darkness, broad clean negative space for a future game title. Cinematic strong angular graphic design, screenprinted painterly texture, tasteful military-strategy game concept art. Wide letterbox design. Keep key details including tower and sun around middle horizontal band, top and bottom may crop. No people, no weapons, absolutely no text, no typography or signage, no logo, no user interface or borders."
+    }
+  ]
+}

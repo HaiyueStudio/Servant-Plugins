@@ -1,0 +1,83 @@
+{
+  "rows": 6,
+  "cols": 6,
+  "geometry": {
+    "cellSize": 1.22,
+    "cellWidth": 1.04,
+    "cellHeight": 0.14,
+    "tileWidth": 1.02,
+    "tileHeight": 0.28
+  },
+  "animation": {
+    "moveDurationMs": 130
+  },
+  "input": {
+    "swipeThreshold": 24
+  },
+  "hud": {
+    "modal": {
+      "winTitle": "You win!",
+      "winMessage": "Keep playing or start a new game.",
+      "lostTitle": "Game over",
+      "lostMessage": "No more moves. Start a new game.",
+      "confirmText": "New Game",
+      "cancelText": "Keep Playing"
+    }
+  },
+  "colors": {
+    "fallback": {
+      "bg": "#e9d9ae",
+      "fg": "#162333"
+    },
+    "tiles": {
+      "0": {
+        "bg": "#273546",
+        "fg": "#f2f6fc"
+      },
+      "2": {
+        "bg": "#91afc6",
+        "fg": "#f2f6fc"
+      },
+      "4": {
+        "bg": "#b8c7d3",
+        "fg": "#162333"
+      },
+      "8": {
+        "bg": "#799eae",
+        "fg": "#f2f6fc"
+      },
+      "16": {
+        "bg": "#a28f83",
+        "fg": "#f2f6fc"
+      },
+      "32": {
+        "bg": "#bd916e",
+        "fg": "#f2f6fc"
+      },
+      "64": {
+        "bg": "#d88b54",
+        "fg": "#f2f6fc"
+      },
+      "128": {
+        "bg": "#b9ab7a",
+        "fg": "#162333"
+      },
+      "256": {
+        "bg": "#c8ac60",
+        "fg": "#162333"
+      },
+      "512": {
+        "bg": "#daba66",
+        "fg": "#162333"
+      },
+      "1024": {
+        "bg": "#e1be6b",
+        "fg": "#162333"
+      },
+      "2048": {
+        "bg": "#edc779",
+        "fg": "#162333"
+      }
+    }
+  }
+}

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 2,
+  "license": "CC0-1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "retrieved": "2026-11-29",
+  "credits": "models/LICENSE-Models.txt; models/LICENSE-Kenney.txt",
+  "files": [
+    {
+      "path": "models/rifle.glb",
+      "author": "3DAssets.dev",
+      "retrieved": "2026-12-27",
+      "source": "https://3dassets.dev/assets/mega-weapon-pack-wood-stock-rifle-17611779",
+      "license": "CC0-1.0",
+      "original": "https://cdn.3dassets.dev/assets/33322/v1/model.glb",
+      "sourceSha256": "9c6aae65e0ee206b853741c51c50d4741b2070a825ef7f61f6c0d092b3d3393b",
+      "modifications": "Bake transforms and normals, adapt forward axis and materials, retain pump and bolt, merge and simplify rigid parts via scripts/prepare-frontline-weapons.mjs.",
+      "muzzle": [
+        0,
+        0.07,
+        -0.47022
+      ],
+      "triangles": 9026,
+      "bytes": 549188,
+      "sha256": "05a140f6826f0e5cb4845f2f6601884fbfcfc3573451c13f60f3c46b23ffce0f"
+    },
+    {
+      "path": "models/pistol.glb",
+      "author": "3DAssets.dev",
+      "retrieved": "2026-12-27",
+      "source": "https://3dassets.dev/assets/mega-weapon-pack-long-slide-pistol-dc26dacf",
+      "license": "CC0-1.0",
+      "original": "https://cdn.3dassets.dev/assets/33293/v1/model.glb",
+      "sourceSha256": "7036a7ff4351cb23fb38cc89ad3b061da48cff935903d729148fbd8719a14529",
+      "modifications": "Bake transforms and normals, adapt forward axis and materials, retain pump and bolt, merge and simplify rigid parts via scripts/prepare-frontline-weapons.mjs.",
+      "muzzle": [
+        0,
+        0.04,
+        -0.14665
+      ],
+      "triangles": 10313,
+      "bytes": 542620,
+      "sha256": "c00a4a9ad4d16c9f8f02a9a7b8d7cc9444ba652778c2f62f597c6d74ad6e2258"
+    },
+    {
+      "path": "models/sniper.glb",
+      "author": "3DAssets.dev",
+      "retrieved": "2026-12-27",
+      "source": "https://3dassets.dev/assets/mega-weapon-pack-bolt-sniper-classic-scoped-370cda28",
+      "license": "CC0-1.0",
+      "original": "https://cdn.3dassets.dev/assets/33450/v1/model.glb",
+      "sourceSha256": "ad80b6edc5c9804903a5765597ad153d9e58b97174711d94dfd4f5f820d63078",
+      "modifications": "Bake transforms and normals, adapt forward axis and materials, retain pump and bolt, merge and simplify rigid parts via scripts/prepare-frontline-weapons.mjs.",
+      "muzzle": [
+        0,
+        0.038,
+        -0.64515
+      ],
+      "triangles": 10066,
+      "bytes": 608792,
+      "sha256": "3834bebb1b7d9933a8e191b321c05af090036aed5cdfefb2fd12cab68f927cf2"
+    },
+    {
+      "path": "models/hmg.glb",
+      "author": "3DAssets.dev",
+      "retrieved": "2026-12-27",
+      "source": "https://3dassets.dev/assets/mega-weapon-pack-general-purpose-mg-4f11f2e1",
+      "license": "CC0-1.0",
+      "original": "https://cdn.3dassets.dev/assets/33343/v1/model.glb",
+      "sourceSha256": "52c3474aba53b5742e729f4ede7f7ac6966a0367c40fc109bc1ee565c21780d7",
+      "modifications": "Bake transforms and normals, adapt forward axis and materials, retain pump and bolt, merge and simplify rigid parts via scripts/prepare-frontline-weapons.mjs.",
+      "muzzle": [
+        0,
+        0.057,
+        -0.80015
+      ],
+      "triangles": 12401,
+      "bytes": 648172,
+      "sha256": "4575d384de263677cab6571503a479ed13aceda0f826e1e33bde86567edb5044"
+    },
+    {
+      "path": "models/shotgun.glb",
+      "author": "3DAssets.dev",
+      "retrieved": "2026-12-27",
+      "source": "https://3dassets.dev/assets/mega-weapon-pack-pump-shotgun-2c9708bd",
+      "license": "CC0-1.0",
+      "original": "https://cdn.3dassets.dev/assets/33311/v1/model.glb",
+      "sourceSha256": "024385a4ee4f849694e57e4bb2bf85a39e2a6a074f4d3142070c23e3aa778491",
+      "modifications": "Bake transforms and normals, adapt forward axis and materials, retain pump and bolt, merge and simplify rigid parts via scripts/prepare-frontline-weapons.mjs.",
+      "muzzle": [
+        0,
+        0.028,
+        -0.56196
+      ],
+      "triangles": 7909,
+      "bytes": 454816,
+      "sha256": "b95ea60554e39bb8e4f06148d8561392180bff9b758d54f4b18fe9a02c2b4e53"
+    },
+    {
+      "path": "models/soldier.glb",
+      "author": "Quaternius (Tomás Laulhé)",
+      "pack": "Ultimate Modular Men",
+      "source": "https://quaternius.com/packs/ultimatemodularcharacters.html",
+      "download": "https://api.github.com/repos/trebeljahr/quaternius-showcase/git/blobs/ac1ea33eb1f12541acba6821bc8b266c9c5cb315",
+      "gitBlob": "ac1ea33eb1f12541acba6821bc8b266c9c5cb315",
+      "sourceSha256": "1bfe621cb75ab23d9ef6b2bc363479cc4e907aa035cfc4f3034e6137482b32b2",
+      "license": "CC0-1.0",
+      "modifications": "Normalized to 1.75 m; authored holding pose, Idle/Walk/Crouch/CrouchWalk clips and Alpha/Bravo uniform variants.",
+      "bytes": 974052,
+      "sha256": "88016addaaa905de06104525c6d7aadf06848307a12a38b9b8b2327ed3fd115e"
+    },
+    {
+      "path": "models/grenade.glb",
+      "original": "grenade-a.glb",
+      "bytes": 19280,
+      "sha256": "8b67f9500005efee816f3fe72eb00bcded0282f7a9916f4436bf923877d8a89f"
+    },
+    {
+      "path": "models/Textures/colormap.png",
+      "original": "Textures/colormap.png",
+      "bytes": 10223,
+      "sha256": "4d0867c3c3c8c539106f91fbc0987d0e1b7d2811362d1daed593169c7d3b0fdc"
+    }
+  ]
+}

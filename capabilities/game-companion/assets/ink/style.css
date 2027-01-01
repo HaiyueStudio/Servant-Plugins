@@ -1,0 +1,25 @@
+:root{font-family:"Kaiti SC","STKaiti","KaiTi",serif;color:#454e40;background:#eae7dc}*{box-sizing:border-box}body{margin:0;min-height:100dvh;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#f6f3e9,#e2e4d7)}body:before{content:"";position:fixed;inset:0;background:url('./assets/landscape-plate.png') center/cover;opacity:.12;filter:grayscale(.6);pointer-events:none}.workspace{height:100dvh;display:grid;place-items:center;padding:8px}.game-shell{position:relative;width:min(100%,calc((100dvh - 16px)*.5));aspect-ratio:1/2;max-height:100%;background:#eeeadd;box-shadow:0 7px 36px #4a51341c}.paper{position:absolute;top:12.5%;left:0;width:100%;height:75%;background:#eeebdd url('./assets/landscape-plate.png') center/100% 100%;overflow:hidden}#canvas{position:absolute;inset:0;width:100%;height:100%;z-index:4;touch-action:none;outline:none}#art{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}#art img{position:absolute;transform:translate(-50%,-50%);object-fit:contain}#error{position:absolute;z-index:8;inset:25% 8%;padding:20px;background:#eeeadd;color:#874b3e;white-space:pre-wrap}#error[hidden]{display:none}@media(max-width:600px){.workspace{padding:0}.game-shell{width:min(100vw,50dvh)}}
+/* Independent character layers; all transforms use simulation time, including pause. */
+#creatures{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#creatures>*{z-index:3}
+#creatures .koi[data-phase="swimming"]{z-index:1}
+#creatures .dragon{position:absolute;left:3%;top:1.8%;width:90%;aspect-ratio:3;transform-origin:28% 80%;will-change:transform}
+.dragon img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.dragon-body{clip-path:polygon(0 0,100% 0,100% 100%,35% 100%,35% 78%,24% 76%,20% 100%,0 100%)}
+.dragon-jaw{clip-path:polygon(20% 76%,35% 76%,35% 100%,20% 100%);transform-origin:25% 78%;will-change:transform}
+#creatures .toad{position:absolute;width:10.84%;transform-origin:50% 85%;will-change:transform}
+#creatures .koi{position:absolute;width:19.6%;will-change:transform;transform-origin:50% 50%}
+#creatures .shooter-toad{position:absolute;left:89.2%;top:89.2%;width:9.2%;will-change:transform}
+.river-caption{top:76%;opacity:.7}
+#banner{z-index:6}
+/* One atlas per actor family; three hand-painted viewpoints / wing poses. */
+#art .river-lotus,#art .crane{position:absolute;aspect-ratio:1;background-size:300% 100%;background-repeat:no-repeat;transform:translate(-50%,-50%)}
+#art .river-lotus{width:8%;background-image:url('./assets/river-lotuses.png')}
+#art .river-lotus[hidden]{display:none}
+#art .river-lotus:after{content:"";position:absolute;left:8%;right:8%;bottom:21%;height:12%;border-bottom:1px solid #566b4940;border-radius:50%}
+#art .crane{width:6%;background-image:url('./assets/crane-poses.png')}
+#art .crane[data-lit="true"]{filter:drop-shadow(0 2px 3px #9c683e80)}
+#creatures .lily-pad{position:absolute;width:14%;transform:translate(-50%,-50%)}
+#creatures .shooter-pad{left:89.2%;top:92%;width:12%}
+
+#creatures .lily-pad[data-empty="true"]{opacity:.65}
