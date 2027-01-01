@@ -112,6 +112,28 @@ def exercise_desktop():
     print("PASS standalone Office UI, 7 template previews and saves, UTF-8 import and binary refusal")
 
 
+def check_offers():
+    fixture=work/"office-test.exe"
+    grants=work/"HaiyuePet/tools/once"
+    scope=hashlib.sha256(b"whale/fixture").hexdigest().upper()[:24]
+    directory=grants/"charts"/scope
+    directory.mkdir(parents=True,exist_ok=True)
+    for mode, expected in [
+        ("unbound","限定档案"),("version","格式不正确"),("expired","过期"),("future","过期"),
+        ("long","过期"),("operation","格式不正确"),("formula","有效数字"),("altered","损坏")]:
+        token=subprocess.check_output([fixture,exe,"--offer",mode],encoding="ascii",timeout=10).strip()
+        assert len(token)==32
+        path=directory/(token+".once")
+        (grants/path.name).rename(path)
+        if mode=="altered":
+            raw=bytearray(path.read_bytes())
+            raw[-1]^=1
+            path.write_bytes(raw)
+        invoke("接收图表 "+token,expected)
+        assert not path.exists()
+    print("PASS expired, future, excessive TTL, unscoped, wrong type/version, formula and altered chart offers refused")
+
+
 def check_word():
     doc = Document(invoke("文档 评审 & 工作 | ## 概览\n- **核对** <标记>\n### 安排\n- [x] 首轮\n- [ ] 下一轮\n"
                           "|代号|时间|\n|---|---|\n|007|**明天**|"))
@@ -336,6 +358,7 @@ if __name__ == "__main__":
             source.extractall(work)
         subprocess.run(["pwsh","-NoProfile","-File",work/"tools/tools/register.ps1","Install"],check=True)
         exercise_desktop()
+        check_offers()
         check_word()
         check_sheet()
         check_charts()

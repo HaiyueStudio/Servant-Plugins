@@ -91,6 +91,10 @@ def exercise(work):
     exe = activate(DIST / pkg['file'], 'new', pkg['sha256'])
     run('register', 'Install')
     legacy_report=validate_scope(exe,'学习报告 大肥鱼')
+    assert '不会从旧汇总推算' in validate_scope(exe,'实战图 大肥鱼')
+    assert '旧评测缺少分组证据' in validate_scope(exe,'评测图 大肥鱼')
+    assert not (work/'profile/HaiyuePet/tools/once').exists()
+    print('PASS no fabricated chart from old summaries or unpaired evidence')
     assert '旧记录缺少分组证据' in legacy_report and '旧记录仅保留汇总' in legacy_report,legacy_report
     assert validate_scope(exe, '陪我玩大肥鱼', '路线') == old_scene
     assert '23 / 43 / 67' in validate_scope(exe, '陪我玩鲸屿制造', '已载入训练策略')
@@ -118,6 +122,12 @@ def exercise(work):
     assert validate_scope(exe, '陪我玩大肥鱼', '路线') == old_scene
     assert '23 / 43 / 67' in validate_scope(exe, '陪我玩鲸屿制造', '已载入训练策略')
     restored=validate_scope(exe,'学习报告 大肥鱼')
+    exported=validate_scope(exe,'导出评测 大肥鱼')
+    path=Path(exported.splitlines()[-1])
+    assert path.is_relative_to(work/'profile/HaiyuePet/play/exports')
+    rows=path.read_text(encoding='utf-8-sig').splitlines()
+    assert '随机抽样' in rows[0] and rows[1].startswith('对照 24局') and rows[2].startswith('留出 24局')
+    print('PASS rollback reselects the original 24+24 random evidence')
     assert '旧记录仅保留汇总' in restored and '随机抽样' in restored,restored
     print('PASS legacy evidence and scoped upgrade reports',flush=True)
     exe = original

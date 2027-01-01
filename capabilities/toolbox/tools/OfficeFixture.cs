@@ -14,6 +14,22 @@ class OfficeFixture {
         Application.SetCompatibleTextRenderingDefault(false);
         var type=Assembly.LoadFrom(Path.GetFullPath(args[0])).GetType("App",true);
         var flags=BindingFlags.NonPublic|BindingFlags.Static;
+        if(args.Length==3&&args[1]=="--offer"){
+            string mode=args[2];
+            var model=type.GetNestedType("ChartOffer",BindingFlags.NonPublic);
+            var offer=Activator.CreateInstance(model);
+            Action<string,object> set=(name,value)=>model.GetProperty(name).SetValue(offer,value,null);
+            long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            set("V",mode=="version"?2:1);
+            set("Title","合成草稿");
+            set("Chart",mode=="operation"?"document":"linechart");
+            set("Body",mode=="formula"?"列,分数;一,1;二,=3":"列,分数;一,1;二,3");
+            set("Created",mode=="expired"?now-130:mode=="future"?now+60:now);
+            set("Until",mode=="expired"?now-10:mode=="long"?now+3600:now+120);
+            var issue=type.GetMethod("IssueScoped",flags).MakeGenericMethod(model);
+            Console.WriteLine((string)issue.Invoke(null,new object[]{offer,mode=="unbound"?"":"whale/fixture"}));
+            return 0;
+        }
         if(args.Length==6){
             try{
                 var ticket=type.GetMethod("Review",flags).Invoke(null,new object[]{args[1],args[2],args[3],args[4]});

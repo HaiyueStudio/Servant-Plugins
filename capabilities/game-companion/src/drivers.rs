@@ -1,4 +1,6 @@
 //! Sandboxed third-party game drivers. Only versioned, bounded policy data crosses sessions.
+mod chart_offer;
+pub mod charts;
 mod report;
 mod validation;
 use crate::{

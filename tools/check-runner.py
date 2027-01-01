@@ -7,7 +7,7 @@ from play_session import Session
 exe=Path(sys.argv[1])
 out=Path(sys.argv[2])
 out.mkdir(parents=True,exist_ok=True)
-actor='whale/fixture'
+actor='maple/fixture' if '--maple' in sys.argv else 'whale/fixture'
 def request(cmd):
     s=Session(actor,exe)
     try:
@@ -97,7 +97,7 @@ s.close()
 assert restored==baseline
 assert request('自迭代游戏').count('已采用')>=2
 assert '保留原策略' in request('自迭代游戏')
-for scope in ['maple/fixture','whale/other']:
+for scope in ['whale/fixture' if actor.startswith('maple/') else 'maple/fixture',actor.split('/')[0]+'/other']:
     s,untouched=launch(scope,False)
     s.close()
     assert untouched==baseline
@@ -141,11 +141,14 @@ if '--learning' in sys.argv:
     assert all(x in report for x in ['加权趋势 67%','可用于新局','近局记录 3/5 胜','开局下发 默认']),report
     s,_=launch(actor,True,100)
     s.close()
-    request('忘记陪玩习惯')
-    erased=request('学习报告')
-    assert '尚无有效对局' in erased and '近局记录' not in erased and '对照 6 局' in erased,erased
-    print('PASS scoped report, measured vs sent pace, decline, recovery and deletion',flush=True)
-    assert 'whale-maker' not in request('陪玩习惯')
-    s,_=launch(actor,True)
-    s.close()
-    print('PASS cooperation learning, manual override, fallback, recovery and erasure')
+    if '--retain-fixture' in sys.argv:
+        print('PASS scoped report, measured vs sent pace, decline, recovery and retained fixture',flush=True)
+    else:
+        request('忘记陪玩习惯')
+        erased=request('学习报告')
+        assert '尚无有效对局' in erased and '近局记录' not in erased and '对照 6 局' in erased,erased
+        print('PASS scoped report, measured vs sent pace, decline, recovery and deletion',flush=True)
+        assert 'whale-maker' not in request('陪玩习惯')
+        s,_=launch(actor,True)
+        s.close()
+        print('PASS cooperation learning, manual override, fallback, recovery and erasure')

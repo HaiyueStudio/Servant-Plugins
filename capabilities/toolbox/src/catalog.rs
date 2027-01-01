@@ -131,6 +131,14 @@ pub const TOOLS: &[Tool] = &[
     ),
     tool!(
         "Office",
+        "receivechart",
+        ["接收图表"],
+        Ticket,
+        "create",
+        "使用同档案同项目的一次性图表草稿创建 Excel"
+    ),
+    tool!(
+        "Office",
         "revise",
         ["编辑副本"],
         Ticket,

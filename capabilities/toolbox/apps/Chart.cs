@@ -6,6 +6,26 @@ using System.Collections.Generic;
 using System.Xml.Linq;
 
 internal static partial class App {
+    // Cross-plugin handoff accepts a typed local chart draft, never a source
+    // path, SQL, output destination, Office instruction or arbitrary operation.
+    sealed class ChartOffer {
+        public int V{get;set;}
+        public string Title{get;set;}
+        public string Body{get;set;}
+        public string Chart{get;set;}
+        public long Created{get;set;}
+        public long Until{get;set;}
+    }
+    static string ReceiveChart(string code,string scope){
+        var draft=RedeemOnce<ChartOffer>(code,scope,true);
+        long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        if(draft==null||draft.V!=1||String.IsNullOrWhiteSpace(draft.Title)||String.IsNullOrWhiteSpace(draft.Body)||
+           (draft.Chart!="columnchart"&&draft.Chart!="linechart"))
+            throw new InvalidDataException("图表草稿格式不正确。");
+        if(draft.Created>now||draft.Created<=now-120||draft.Until<=now||draft.Until>draft.Created+120)
+            throw new InvalidDataException("图表草稿已过期，请重新生成。");
+        return SaveChart(Prepare(draft.Chart,draft.Title,draft.Body),scope);
+    }
     static readonly string[] ChartColors={"087F79","D06828","486BCE","9B4788"};
     static string ChartSummary(Table table){
         return (table.Chart=="columnchart"?"柱状图":"折线图")+" · "+table.DataRows+" 个类别 · "+

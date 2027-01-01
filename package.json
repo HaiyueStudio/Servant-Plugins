@@ -40,6 +40,7 @@
     "check:p05": "pwsh -NoProfile -File tools/check-p05.ps1",
     "release:plugins": "python tools/release.py",
     "check:tool-api": "python -X utf8 capabilities/toolbox/tools/tool_api.py",
+    "check:exchange": "python -B -X utf8 tools/check-exchange.py",
     "check:learning": "pwsh -NoProfile -File tools/check-p07.ps1 -Learning",
     "check:p07": "pwsh -NoProfile -File tools/check-p07.ps1",
     "check:p06": "pwsh -NoProfile -File tools/check-p06.ps1",

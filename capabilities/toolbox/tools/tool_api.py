@@ -148,7 +148,7 @@ def integration(root):
     exe = root / 'tools/dist/servant-tools.exe'
     catalog = json.loads(subprocess.check_output([exe, '--tool-catalog']))
     ids = [t['id'] for t in catalog['tools']]
-    assert len(ids) == len(set(ids)) == 21
+    assert len(ids) == len(set(ids)) == 22
     assert all(not t['inputSchema']['additionalProperties'] for t in catalog['tools'])
     assert all(t['oneUseTicket'] for t in catalog['tools'] if t['id'].startswith('window.'))
     assert not any('project' in item for item in ids)
@@ -167,7 +167,7 @@ def integration(root):
         counts = finish(api, job)['data']
         assert (counts['characters'], counts['han'], counts['words'], counts['lines']) == (14,2,1,2), counts
         assert api('poll', job=job)['error']['code'] == 'unknown_job'
-    print('PASS 21 schema entries, least privilege, input rejection, one in-flight job')
+    print('PASS 22 schema entries, least privilege, input rejection, one in-flight job')
     with connect(root, ids) as api:
         assert invoke(api, 'text.unique', text='甲\r\n 甲 \n乙\n\n乙')['text'] == '甲\n乙'
         todo = invoke(api, 'text.tasks', text='- [ ] 复查\n~~~\n- [ ] 示例\n~~~\n- [x] 已做\n2. [ ] 填表')

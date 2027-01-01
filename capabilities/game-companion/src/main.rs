@@ -169,9 +169,13 @@ impl App {
         }
         if !t.state.drivers.is_empty() {
             let reports = sub(m, "学习报告");
-            for (i, g) in t.state.catalog.games.iter().enumerate() {
+            let recent = sub(m, "实战节奏图草稿");
+            let trials = sub(m, "最新评测图草稿");
+            for (i, g) in t.state.catalog.games.iter().take(100).enumerate() {
                 if t.state.drivers.contains(&g.id) {
                     line(reports, MF_STRING, 600 + i, &g.name);
+                    line(recent, MF_STRING, 700 + i, &g.name);
+                    line(trials, MF_STRING, 800 + i, &g.name);
                 }
             }
         }
@@ -212,6 +216,12 @@ impl App {
                 ensure!(t.state.drivers.contains(&g.id));
                 return Ok(Some(drivers::report(g, &self.db)?));
             }
+            700..=899 => {
+                let g = t.state.catalog.games.get(id % 100).context("找不到游戏")?;
+                ensure!(t.state.drivers.contains(&g.id));
+                let kind = if id < 800 { "实战图" } else { "评测图" };
+                return Ok(Some(drivers::charts::export(g, &self.db, kind, None)?));
+            }
             provider_menu::FIRST.. => {
                 let event = t
                     .providers
@@ -237,6 +247,41 @@ impl App {
             self.forge = Some((slug.into(), adapter_commands::forge(slug)?));
             return Ok(None);
         }
+        let (op, rest) = s.split_once(' ').unwrap_or((s, ""));
+        if matches!(
+            op,
+            "实战图" | "评测图" | "导出实战" | "导出评测" | "复盘帮助"
+        ) {
+            if rest.trim().is_empty() || op == "复盘帮助" {
+                return Ok(Some(drivers::charts::HELP.into()));
+            }
+            let catalog = &t.state.catalog;
+            let (game, count) = if let Some((game, n)) = rest.trim().rsplit_once(' ')
+                && !n.is_empty()
+                && n.bytes().all(|b| b.is_ascii_digit())
+            {
+                (
+                    game.trim(),
+                    Some(n.parse::<usize>().context("范围或序号无效")?),
+                )
+            } else {
+                (rest.trim(), None)
+            };
+            let g = catalog
+                .lookup(game)
+                .context("请指定已安装的游戏和可选数字，例如 实战图 鲸屿制造 3")?;
+            ensure!(
+                t.state.drivers.contains(&g.id),
+                "此游戏暂不提供独立驱动的回合记录"
+            );
+            return Ok(Some(drivers::charts::export(g, db, op, count)?));
+        }
+        if s == "撤销图表草稿" {
+            let n = drivers::charts::revoke(&db.scope)?;
+            return Ok(Some(format!(
+                "已撤销本档案、本项目的 {n} 份未领取图表草稿。已导出文件不受影响。"
+            )));
+        }
         if s == "学习报告" {
             let names = t
                 .state
@@ -250,7 +295,7 @@ impl App {
                 "请先安装独立游戏驱动，例如鲸屿制造或大肥鱼。".into()
             } else {
                 format!(
-                    "输入 /play 学习报告 加游戏名，可查看实战趋势与训练结果。已安装游戏有 {}",
+                    "输入 /play 学习报告 加游戏名，可查看实战趋势与训练结果。输入 /play 复盘帮助 查看图表操作。已安装游戏有 {}",
                     names.join("、")
                 )
             }));
@@ -300,7 +345,14 @@ impl App {
                 if matches!(s, "关闭陪玩学习" | "忘记陪玩习惯") {
                     t.stop_learning()
                 }
-                db.play_command(s)?
+                let result = db.play_command(s)?;
+                if s == "忘记陪玩习惯" {
+                    return Ok(Some(match drivers::charts::revoke(&db.scope) {
+                        Ok(n) => format!("{result} 已清理 {n} 份待领取图表草稿，已导出文件保留。"),
+                        Err(_) => format!("{result} 图表草稿清理未完成，请重试撤销图表草稿。"),
+                    }));
+                }
+                result
             }
             _ => {
                 if let Some(order) = tactics::Order::parse(s) {

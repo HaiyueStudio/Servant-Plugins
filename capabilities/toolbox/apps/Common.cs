@@ -56,15 +56,25 @@ internal static partial class App {
         if(!File.Exists(file))return false;
         try{File.Delete(file);return true;}catch(IOException){return false;}
     }
-    static T RedeemOnce<T>(string arg,string scope){
+    static T RedeemOnce<T>(string arg,string scope,bool requireBound=false){
         if(String.IsNullOrEmpty(arg)||arg.Length!=32||!arg.All(Uri.IsHexDigit))
             throw new InvalidDataException("请从桌面工具复制授权指令。");
-        string path=Path.Combine(Grants,arg+".once");
+        string directory=Grants;
+        if(requireBound){
+            foreach(var dir in new[]{Path.GetDirectoryName(Home),Home,Grants,Path.Combine(Grants,"charts"),Path.Combine(Grants,"charts",ScopeKey(scope))}){
+                if(!Directory.Exists(dir))throw new InvalidDataException("本档案与项目没有该图表草稿。");
+                if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("草稿目录不可用。");
+                directory=dir;
+            }
+        }
+        string path=Path.Combine(directory,arg+".once");
         if(!File.Exists(path))throw new InvalidDataException("授权不存在或已用过。");
+        if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("不支持链接文件。");
         using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None,4096,FileOptions.DeleteOnClose)){
             if(f.Length>65536)throw new InvalidDataException();
             byte[] data=new BinaryReader(f).ReadBytes((int)f.Length);
             bool bound=data.Length>=4&&data[0]==83&&data[1]==84&&data[2]==71&&data[3]==2;
+            if(requireBound&&!bound)throw new InvalidDataException("图表草稿必须限定档案与项目。");
             var entropy=bound?BoundPurpose<T>(scope,arg):Purpose<T>();
             try{
                 byte[] plain=ProtectedData.Unprotect(bound?data.Skip(4).ToArray():data,entropy,DataProtectionScope.CurrentUser);

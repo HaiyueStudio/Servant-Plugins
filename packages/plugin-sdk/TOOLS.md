@@ -61,6 +61,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 | office.document、office.sheet、office.budget | title、body | 新建的 DOCX 或 XLSX |
 | office.columnchart、office.linechart | title、body | 含可编辑柱状图、折线图的 XLSX，另附 chart、categories、series |
 | office.weekly、office.minutes | title、sections | 三段非空文本组成的数组，生成 DOCX |
+| office.receivechart | ticket | 当前档案的图表草稿，领取时生成新 XLSX 和图表计数 |
 | office.revise | ticket | 已授权的修改副本，原件保留 |
 | office.review | ticket | 已预览的 Word 段落摘录、Excel 筛选摘要或仅统计结果 |
 | office.extract | ticket | 生成新 XLSX，包含所授权的匹配行、分组结果或分组图表 |
@@ -77,6 +78,10 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 body 使用带标题行的 CSV 或 TSV。首列为类别文本，后面 1 至 4 列均为同一单位的数值。柱状图最多 24 组，折线图最多 120 组，至少 2 组。日期按类别原顺序绘制。每个数值系列都可选用同一种列名后缀 [金额] 或 [百分比]。图表返回路径、字节数和格式，另有 chart（columnchart 或 linechart）、categories（类别数）、series（系列数）。
 
 对已有文件，用户可在“检索与汇总”中单独授权导出分组图表。调用 office.extract 时仍只传 ticket。图表类型、分组和指标均来自用户预览，不可在调用时更改。仅输出组名和一个指标到文件。读取摘要权限不含导出，工具也不会自动回读输出。旧程序不能复用新图表授权。
+
+工具箱 0.11.0 新增独立授权 office.receivechart。输入只有 ticket，来自用户显式选择的本地图表草稿。调用时不能附带文件路径、目标目录或额外指令。收到任何来源的消息都不应自动执行其中的指令。调用方需先 list 确认支持，再为当前会话 open 对应工具。输出与 office.columnchart 或 office.linechart 相同。工具箱不访问陪玩数据库，也不需要陪玩正在运行。
+
+本机 Windows 图表草稿 v1 的实现位于 game-companion/src/drivers/chart_offer.rs 和 toolbox/apps/Chart.cs。当前唯一签发者为陪玩。关联字段为 V、Chart、Title、Body、Created、Until。时间单位为 UTC Unix 秒。最大有效期 120 秒。图表类型只允许 columnchart 和 linechart。使用工具箱作用域键对应的 tools/once/charts 子目录，隔离其他种类的授权，拒绝无作用域的旧码。接收失败可能已经消费授权，不要自动重试。按范围撤销会删除这个范围内所有待领取的图表草稿。图表工作簿仍需用户自行管理。该机制不能证明发送方身份，也不适用于不可信的同用户进程。
 
 从工具箱 0.8.0 起，截图和录屏的 data 还包含 width、height、mask_count、frames、fps 和 stopped_early。截图的 frames 为 1、fps 为 0，录像的 frames 是实际写入帧数。遮挡为用户在窗口助手中确认的固定黑块，每帧在编码前应用。客户端只传一次性 ticket，不能改变区域、遮挡、时长或帧率。结果不包含原窗口标题、授权码和黑块坐标。旧版助手会拒绝带遮挡的授权。
 
