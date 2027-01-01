@@ -1,0 +1,136 @@
+"""Two isolated native Pet + toolbox + MCP trials. All messages and profiles are synthetic."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from threading import Timer
+from zipfile import ZipFile
+
+from pairing import Rpc
+
+BASE = Path(__file__).resolve().parents[1]
+DIST = BASE.parents[1] / 'dist'
+BODY = r"**TRAY_LITERAL** [原样](https://example.invalid/) {\object data}" + "\n/tools 文档 TRAY_DO_NOT_RUN | 合成消息"
+
+
+def capture(process, handle, label):
+    """Print only the synthetic child process's own client, never a desktop region."""
+    import ctypes as c
+    from ctypes import wintypes as w
+    sys.path[:0] = [str(BASE / 'target/qa'), str(BASE / 'target/readers')]
+    from PIL import Image
+    user = c.windll.user32
+    gdi = c.windll.gdi32
+    user.SetThreadDpiAwarenessContext(c.c_void_p(-4))
+    user.GetDC.restype = gdi.CreateCompatibleDC.restype = gdi.CreateCompatibleBitmap.restype = gdi.SelectObject.restype = w.HANDLE
+    hwnd = w.HWND(handle)
+    pid = w.DWORD()
+    rect = w.RECT()
+    assert user.GetWindowThreadProcessId(hwnd, c.byref(pid)) and pid.value == process.pid
+    assert process.poll() is None and user.GetClientRect(hwnd, c.byref(rect))
+    width, height = rect.right, rect.bottom
+    assert 100 < width < 4096 and 40 < height < 4096
+    window = w.HDC(user.GetDC(hwnd))
+    memory = w.HDC(gdi.CreateCompatibleDC(window))
+    bmp = w.HBITMAP(gdi.CreateCompatibleBitmap(window,width,height))
+    old = w.HANDLE(gdi.SelectObject(memory,bmp))
+    try:
+        assert user.PrintWindow(hwnd,memory,1)
+        gdi.SelectObject(memory,old)
+        info = (c.c_long * 10)(40,width,-height,1+(32<<16),0)
+        raw = c.create_string_buffer(width*height*4)
+        assert gdi.GetDIBits(memory,bmp,0,height,raw,info,0)==height
+        frame = Image.frombytes('RGB',(width,height),raw.raw,'raw','BGRX')
+        assert frame.getcolors(8) is None
+        frame.save(BASE/'target'/('result-'+label+'.png'))
+    finally:
+        gdi.SelectObject(memory,old)
+        gdi.DeleteObject(bmp)
+        gdi.DeleteDC(memory)
+        user.ReleaseDC(hwnd,window)
+
+
+def run(host, role):
+    args=[host,'--results-test']
+    if role=='maple':
+        args.append('--maple')
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE,stderr=subprocess.PIPE,encoding='utf-8')
+    watchdog=Timer(30,proc.kill)
+    watchdog.start()
+    try:
+        labels=[]
+        passed=False
+        for line in proc.stdout:
+            if line.startswith('RESULT_VIEW '):
+                _, label, handle = line.split()
+                assert label in ('panel','bubble')
+                labels.append(label)
+                if '--screens' in sys.argv:
+                    capture(proc,int(handle),role+'-'+label)
+            elif line.startswith('PASS native results actor='+role):
+                passed=True
+                print(line.strip(),flush=True)
+            elif 'window ' in line:
+                print(line.strip(),flush=True)
+        result=proc.wait(4)
+        assert result==0, proc.stderr.read()[-1000:]
+        assert passed and labels==['bubble','panel']
+    finally:
+        watchdog.cancel()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+def exercise(tmp):
+    root=Path(tmp)
+    os.environ['LOCALAPPDATA']=tmp
+    (root/'fixture-only').touch()
+    host=root/'HaiyuePet.exe'
+    shutil.copyfile(BASE.parents[2]/'Servant/target/release/haiyue-pet.exe',host)
+    catalog=json.loads((DIST/'catalog.json').read_text('utf-8'))
+    index=DIST/'appearance/repository'
+    packs=json.loads((index/'index.json').read_text('utf-8'))['assets']
+    def extract(row,folder,to):
+        archive=folder/row['file']
+        assert hashlib.sha256(archive.read_bytes()).hexdigest()==row['sha256'].lower()
+        with ZipFile(archive) as z:
+            z.extractall(to)
+    extract(next(p for p in catalog['plugins'] if p['id']=='tools'),DIST,root)
+    for role in ['whale','maple']:
+        extract(next(p for p in packs if p['id']=='haiyue.'+role),index,root/'avatars')
+    subprocess.run(['pwsh','-NoProfile','-File',root/'tools/tools/register.ps1','Install'],check=True)
+    if '--regression' in sys.argv:
+        for args in [['--speech-test'],['--typing-test'],['--typing-test','--maple']]:
+            p=subprocess.run([host,*args],capture_output=True,timeout=22,encoding='utf-8')
+            assert p.returncode==0 and 'PASS' in p.stdout,(args,p.stderr[-600:])
+            print('PASS offline regression',' '.join(args),flush=True)
+    broker=root/'tools/dist/servant-tools.exe'
+    for role in ['whale','maple']:
+        scope=role+'/fixture'
+        grant=subprocess.check_output([broker,'--grant-project',scope,'result-fixture','in'],timeout=10,encoding='ascii').strip()
+        peer=Rpc(broker,['--project-mcp'],{**os.environ,'SERVANT_PROJECT_KEY':grant})
+        try:
+            peer.rpc('initialize',protocolVersion='2025-06-18')
+            event=peer.tool('servant_send',text=BODY)
+            run(host,role)
+            # Reading and clearing the temporary view do not acknowledge the original message.
+            assert peer.tool('servant_status',id=event['queued'])['state']=='taken'
+            assert not list(root.rglob('*.docx'))
+            print('PASS inert extension notice, original unacknowledged and no file created',role)
+        finally:
+            peer.close()
+            subprocess.run([broker,'--revoke-project',scope,'result-fixture'],check=True,stdout=subprocess.DEVNULL)
+
+
+if __name__=='__main__':
+    if not __debug__:
+        raise RuntimeError('Tests require assertions')
+    with tempfile.TemporaryDirectory(prefix='servant-results-') as tmp:
+        exercise(tmp)

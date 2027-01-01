@@ -82,3 +82,9 @@ office.review 成功时 data 有以下字段。text 与消息摘要相同，属�
 | statisticsOnly | 为 true 时只回传计数和可选合计，不返回文件内容或表名 |
 
 在 Servant-Plugins 根目录运行 npm run check:reading 可检查文件读取和筛选导出。运行 npm run check:tool-api 可复现本地样例。窗口录制和撤销另由 capabilities/toolbox/tools/check.ps1 -Readers 使用自建窗口验证。
+
+## 桌面扩展的结果展示
+
+desktop.extension/v1 的 notice 字段仍然只接受最多 16384 字节的文本。支持临时结果的宿主会依据原始请求类型区分主动操作和后台轮询。命令、菜单的直接结果可立刻展示。轮询返回的通知仅更新未读数。聊天流式回复优先，结果正文按字面显示。扩展不能自行设置 background 或控制前台窗口。
+
+临时结果最多 12 条，每条从接收起保留 10 分钟，没有落盘和已读回执。用户可能在查看前清空、关闭宿主或切换范围。需要确认交付的扩展应另行实现取件与确认。避免把长期密钥放进 notice、reaction 或调试输出。用于角色动作提示的 reaction 文案应简短，避免暴露来信正文。
