@@ -315,3 +315,38 @@ fn scoped_feedback() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn pace_follows_actor_and_project_even_when_appearances_are_shared() -> Result<()> {
+    let mut memory = Memory::open(std::path::Path::new(":memory:"), "whale/studio")?;
+    let game = "whale-maker";
+    let revision = "1.2.0";
+    let event = |pace| json!({"pace":pace, "samples":12, "won":true});
+    memory.play_command("开启陪玩学习")?;
+    let whale = prior(&memory, game, revision)?.unwrap().0;
+    for _ in 0..2 {
+        record(&memory, game, revision, &whale, &event(32))?;
+    }
+    // Same database as a switch in the host. No skin id is part of the key.
+    memory.scope = "maple/studio".into();
+    assert!(prior(&memory, game, revision)?.is_none());
+    memory.play_command("开启陪玩学习")?;
+    let maple = prior(&memory, game, revision)?.unwrap().0;
+    assert_ne!(whale, maple);
+    for _ in 0..2 {
+        record(&memory, game, revision, &whale, &event(95))?;
+    }
+    assert_eq!(prior(&memory, game, revision)?.unwrap().1, None);
+    for _ in 0..2 {
+        record(&memory, game, revision, &maple, &event(74))?;
+    }
+    assert_eq!(prior(&memory, game, revision)?.unwrap().1, Some(74));
+    memory.scope = "whale/other".into();
+    assert!(prior(&memory, game, revision)?.is_none());
+    memory.scope = "whale/studio".into();
+    assert_eq!(prior(&memory, game, revision)?.unwrap().1, Some(32));
+    memory.play_command("忘记陪玩习惯")?;
+    memory.scope = "maple/studio".into();
+    assert_eq!(prior(&memory, game, revision)?.unwrap().1, Some(74));
+    Ok(())
+}

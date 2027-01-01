@@ -17,6 +17,8 @@
     "validate": "node tools/validate.mjs",
     "build": "npm run validate && node tools/build.mjs",
     "test": "npm run validate && node --test tools/*.test.mjs && lerna run test",
+    "pack:appearance": "pwsh -NoProfile -File packages/appearance-hya/pack.ps1",
+    "check:appearance": "pwsh -NoProfile -File packages/appearance-hya/lifecycle.ps1",
     "build:avatars": "lerna run build --scope=\"@servant/avatar-*\"",
     "build:play": "lerna run build --scope=@servant/game-companion",
     "check:host": "pwsh -NoProfile -File tools/check-host.ps1",

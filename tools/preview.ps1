@@ -7,18 +7,27 @@ Push-Location "$PSScriptRoot/.."
 try {
     $work=Join-Path $old ("Servant-Preview/preview-"+[guid]::NewGuid().ToString('N').Substring(0,10))
     [void][IO.Directory]::CreateDirectory($work)
-    $env:LOCALAPPDATA=Join-Path $work 'profile'
+    $env:LOCALAPPDATA=[IO.Directory]::CreateDirectory((Join-Path $work 'profile')).FullName
     Copy-Item -LiteralPath $HostExe -Destination "$work/HaiyuePet.exe"
     $catalog=Get-Content dist/catalog.json -Raw|ConvertFrom-Json
-    foreach($id in 'haiyue.whale','haiyue.maple','tools','play'){
+    foreach($id in 'tools','play'){
         $p=$catalog.plugins|Where-Object id -ceq $id
         if(!$p -or $p.file -cne "$id-$($p.version).zip" -or $p.version -notmatch '^\d+\.\d+\.\d+$'){throw "Invalid catalog entry $id"}
         $zip="$PWD/dist/$($p.file)"
         if((Get-FileHash $zip).Hash -ne $p.sha256){throw "Digest mismatch $id"}
-        $folder=if($p.kind -eq 'avatar'){"$work/avatars"}else{$work}
-        [IO.Compression.ZipFile]::ExtractToDirectory($zip,$folder)
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip,$work)
     }
-    & ./packages/appearance-hya/manage.ps1 -Action Install -AvatarRoot "$work/avatars"
+    $module="./packages/appearance-hya"
+    $appearance=& "$module/pack.ps1"
+    $params=@{HostExe="$work/HaiyuePet.exe"; ProfileDir=$env:LOCALAPPDATA; Index=$appearance.Path; IndexSha256=$appearance.Hash}
+    $status=& "$module/install.ps1" @params -Action Install -Kind Provider -Id servant.hya
+    foreach($asset in 'haiyue.whale','haiyue.maple'){
+        $status=& "$module/install.ps1" @params -Action Install -Kind Asset -Id $asset
+    }
+    if($status.assets.Count -ne 2 -or @($status.assets|Where-Object state -ne 'ready').Count){
+        throw "Managed avatars unavailable"
+    }
+    "Installed $($status.providers[0].id) $($status.providers[0].version), two asset packs"
     & "$work/tools/tools/register.ps1" Install
     & "$work/play/tools/register.ps1" Install
     & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
