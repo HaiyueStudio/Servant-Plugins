@@ -281,3 +281,13 @@
 - check:mail-copy -- --upgrade 验证本机测试 MCP 来信分别另存 Word、选定待办 Excel，再经独立打包权限生成 ZIP，两个角色收件状态保持不变。0.18.0 往返与 Open XML SDK 3 个 XLSX、4 个 DOCX 通过。check:guides -- --upgrade --require-schema 另验证 7 个 DOCX 和 0.17.0 往返。check:frames -- --upgrade、check:outputs -- --upgrade、check:choices、check:tool-api、含 -Readers -LegacyWindow 的综合验收、Rust fmt、严格 Clippy、34 个工具箱测试和 npm test 的 39 个工作区通过。陪玩基础包仍有 54 项按默认配置忽略。没有真实外发或读取私人窗口。
 - 新预览 %LOCALAPPDATA%/Servant-Preview/preview-94dc012ffe/。Guide.lnk 现在有 16 个主题。check:quickstart 跑了 24 条本机示例、核对三款游戏名称，再用桌宠将八份示例文件打包并回读顺序和字节。主程序、指南、工具箱 7 个文件、陪玩 11 个文件、潮汐救援驱动逐字节匹配。八个快捷方式目标及参数、目录 37 个归档摘要已核对。dist/tools-0.21.0.zip SHA-256 为 4176344452176C2231F8D9BCCE3E993E8EE0EB91E9466CAA4212DCDD3D25E9E6。证据见 .git/p08-bundle-{final,history2,api2,quick-full,mail,window,guides,frames2,npm,preview}.log。
 - 下一轮建议优先补项目授权中心的可逆暂停。当前「撤销并清空」会删除信箱，有必要允许用户临时停止收发、保留未处理消息和回执，按原授权方向和剩余期限恢复。考虑旧版客户端仍在运行、暂停中已有草稿、监听与自检、回退兼容、选错项目和过期。务必限定本机合成 MCP 测试。尚未接入或认证 ChatGPT 桌面客户端本身。北京时间 08:05 截止，预计约 07:51 为最后一轮，务必预留时间清理、核对预览、汇总全部八小时成果与局限并删除心跳。
+
+## 07:49 暂停项目收发、保留信箱与重连
+
+- 工具箱 0.22.0。Projects.lnk 在选中一份本机配对后提供「暂停收发」或「恢复收发」，均需用户核对同名角色范围、方向、目录限制和期限。暂停时仍可撤销，不能发件、收件、取连接配置或重新监听。保留原始有效期、消息和回执，过期清理。旧手动密钥不提供该开关。此能力只属于本机管理程序，不开放给桌宠的 32 个工具操作和 MCP 对端。
+- 暂停时在一个数据库事务里锁定原配对信息并废止原连接，恢复时核对原授权、重新生成 Windows 当前用户保护的密钥，不改变连接配置。暂停、恢复每次递增状态版本。工具箱 0.22.0 的旧连接、未完成的目录请求、发件和另存预览、前台与后台监听不随恢复而重新生效。授权中心显示的配置和监听指令在另一个实例改变授权后会隐藏。原配置持有者恢复后可以重新连接，不再信任请撤销。旧版不了解该状态版本，升级和回退前关闭旧工具与监听程序。无法收回已显示、已复制或已保存的内容。
+- 新增 check:pause 和 check:pause -- --upgrade --sdk。在隔离目录用固定摘要的 0.21.0 建立双向队列和存活连接，新版原生窗口验证取消、暂停、恢复和同名小枫的独立收件。新旧连接均无法在暂停后继续读写。另测快速暂停再恢复、两个管理实例同时暂停、过期、目录回复延迟与不匹配、失效预览自动清空、重新选择另存 Word 和 Excel、暂停中撤销。用 @modelcontextprotocol/sdk 1.32.3 通过暂停前保存的配置重新连接，和真实宿主来回收发合成内容并核对回执。未登录、读取或操作任何真实 ChatGPT 项目。
+- 最终包重跑 check:projects -- --expiry-ui --timeout、check:diagnostics、check:mail-copy -- --upgrade --require-schema、check:reply、check:inbox、check:tool-api、check:quickstart。鲸屿制造和大肥鱼与后台信箱同时运行时分别计 87、69 帧，撤销后两边都再绘制 12 帧。工具箱 Rust fmt、严格 Clippy、36 个测试通过。npm test 的 39 个工作区通过，陪玩基础包默认仍忽略 54 项。日志 .git/p08-pause-final-*.log 和 .git/p08-pause-sdk.log。
+- 预览 %LOCALAPPDATA%/Servant-Preview/preview-3b705e3037/。已核对主程序、工具箱 7 个文件、陪玩 11 个文件、潮汐救援 1.2.0 驱动、指南源文件和八个快捷方式。37 个归档摘要一致。预览画廊逐一加载小鲸和小枫共 42 个动态 HYA 片段，3931 个采样姿态，拖动时间轴和注册状态检查通过。离线指南仍有 16 个主题，加入了如何暂停与恢复。dist/tools-0.22.0.zip SHA-256 为 CA7E27E362094518250BE4306FE8A68EE01AFDEE93077080BC7FD3EB258F10AB。证据 .git/p08-pause-preview{,-clips}.log。
+- check:live-gallery -- --regression --mail-copy 在 RTX 5070 / DX12 原生窗口复测气泡、两个角色打字、信箱来信、筛选待办、游戏报告、换装与撤销。小鲸 17 次、小枫 19 次 GPU 更新，两者各有 58 帧实机游戏控制。计数说明测试活动持续，不能用来判断真人胜率。详见 .git/p08-pause-gallery.log。
+- 北京时间预计约 07:51 是最后一轮，08:05 截止。建议优先做预览交付完整性检查与可复现的首次使用验收，收口两仓库改动，汇总八小时整体验收、已知限制和下一步。务必在最后一轮删除本次心跳。未对外发布、推送或发送消息。

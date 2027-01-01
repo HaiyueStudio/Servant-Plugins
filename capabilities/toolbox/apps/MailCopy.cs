@@ -24,7 +24,7 @@ internal static partial class App {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
                 RedirectStandardOutput=true,StandardOutputEncoding=Utf8
             });
-            var result=Exchange(new{row.id,row.scope,row.name,message=number,kind=tasks?"checklist":"document"});
+            var result=Exchange(new{row.id,row.scope,row.name,row.revision,message=number,kind=tasks?"checklist":"document"});
             if(result.rows==null||result.rows.Length==0||String.IsNullOrEmpty(result.code))
                 throw new InvalidDataException("预览不可用。");
             code=result.code;
@@ -128,7 +128,7 @@ internal static partial class App {
             if(checking||seconds%5!=0)return;
             checking=true;
             try{
-                var records=await Task.Run(()=>Admin(new{op="history",row.id,row.scope,row.name}));
+                var records=await Task.Run(()=>Admin(new{op="history",row.id,row.scope,row.name,row.revision}));
                 if(!f.IsDisposed&&!done&&!busy&&!records.items.Any(m=>m.inbound&&m.id==number&&m.state=="taken"))
                     finish("收件状态已更新，请返回信箱。");
             }catch(Exception){

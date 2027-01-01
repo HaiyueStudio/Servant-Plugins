@@ -124,8 +124,8 @@
     "group": "项目",
     "title": "连接受信任的客户端",
     "app": "Projects",
-    "steps": "先核对当前范围。在 Projects.lnk 为对应项目授予所需方向的权限，按提示配置支持本地 MCP 的对端。可用 servant_probe 核对连接。",
-    "note": "这是本机项目桥。代号不能证明对端是 ChatGPT 或某个真实项目。不要在陌生客户端配置凭证，停用时撤销授权。",
+    "steps": "先核对当前范围。在 Projects.lnk 授权并配置支持本地 MCP 的对端，用 servant_probe 自检。选中授权可暂停收发。恢复后重连，再开启监听。",
+    "note": "代号不能证明 ChatGPT 项目身份。暂停保留信箱，原到期时间不变。恢复后原配置仍可连接。不再信任时请撤销并清空。",
     "examples": [
       "/tools 当前范围",
       "/tools 项目授权"

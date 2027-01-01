@@ -84,7 +84,8 @@ class MailCopyFixture {
             if(msg.Contains("Excel"))Require(msg.Contains("1,3"),"selection missing");
             prompts++;return accept;
         };
-        revoked=args.Length==6&&args[5]=="revoke";
+        if(args.Length>6)set("revision",Int64.Parse(args[6]));
+        revoked=args.Length>=6&&args[5]=="revoke";
         int result=1;
         using(var f=(Form)type.GetMethod("Mailbox",flags).Invoke(null,new object[]{row,confirm})){
             f.ShowInTaskbar=false;f.Opacity=0;

@@ -61,7 +61,7 @@ internal static partial class App {
             timer.Stop();code="";badge.Text="";list.Items.Clear();seen.Text="";detail.Text="";state.Text="正在核对本机配置…";
             try {
                 var op=button==clear?"clearActivity":"diagnostics";
-                var data=await Task.Run(()=>Admin(new{op,row.id,row.scope,row.name}));
+                var data=await Task.Run(()=>Admin(new{op,row.id,row.scope,row.name,row.revision}));
                 state.Text=data.configState+"    ·    "+Mode(data.mode)+"    ·    "+
                     (data.bound?"每次核对客户端目录":"未限定目录")+"    ·    有效至 "+When(data.expires);
                 seen.Text="最近成功联系    "+(data.contacted==0?"暂无配对时间记录":When(data.contacted));

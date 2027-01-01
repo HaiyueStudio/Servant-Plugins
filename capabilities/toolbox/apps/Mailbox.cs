@@ -194,13 +194,13 @@ internal static partial class App {
                 if(action=="withdraw"&&!confirm(f,"撤回尚未取出的发件 #"+msg.id+"？\n"+row.Identity))return;
                 if(action=="receive"&&!confirm(f,"确认收件 #"+msg.id+" 并清除正文？\n"+row.Identity))return;
                 if(expired||ended()){expire();return;}
-                var identityRequest=new{op="history",row.id,row.name,row.scope};
+                var identityRequest=new{op="history",row.id,row.name,row.scope,row.revision};
                 Data result=null;
                 if(!quiet&&action!="history"){
                     object req;
-                    if(action!="post")req=new{op=action,row.id,row.name,row.scope,message=msg.id,msg.inbound};
-                    else if(replyTo>0)req=new{op=action,row.id,row.name,row.scope,text=reviewed,requestId=requestId,replyTo=replyTo};
-                    else req=new{op=action,row.id,row.name,row.scope,text=reviewed,requestId=requestId};
+                    if(action!="post")req=new{op=action,row.id,row.name,row.scope,row.revision,message=msg.id,msg.inbound};
+                    else if(replyTo>0)req=new{op=action,row.id,row.name,row.scope,row.revision,text=reviewed,requestId=requestId,replyTo=replyTo};
+                    else req=new{op=action,row.id,row.name,row.scope,row.revision,text=reviewed,requestId=requestId};
                     result=await Task.Run(()=>Admin(req));
                     if(action=="post"){replyTo=0;draft.Clear();}
                 }

@@ -22,7 +22,7 @@ enum Request {
 #[derive(Default)]
 struct Session {
     scope: Option<String>,
-    channels: Vec<(String, i64)>,
+    channels: Vec<(String, i64, String)>,
 }
 
 impl Session {
@@ -38,7 +38,7 @@ impl Session {
                     ensure!(valid(&name) && unique.insert(name.clone()));
                     let g = super::local(&tx, &scope, &name)?;
                     g.check(true)?;
-                    channels.push((name, g.id));
+                    channels.push((name, g.id, g.subscription_key(&tx)?));
                 }
                 (scope, channels)
             }
@@ -49,10 +49,10 @@ impl Session {
         };
         let mut items = Vec::new();
         let mut live = Vec::new();
-        for (project, owner) in channels.drain(..) {
+        for (project, owner, binding) in channels.drain(..) {
             let grant=tx.query_row(
-                "SELECT mode FROM grants WHERE id=? AND scope=? AND project=? AND expires>unixepoch()",
-                params![owner,scope,project], |r| Ok(Grant{id:owner,mode:r.get(0)?})
+                "SELECT mode FROM grants WHERE id=? AND scope=? AND project=? AND digest=? AND expires>unixepoch()",
+                params![owner,scope,project,binding], |r| Ok(Grant{id:owner,mode:r.get(0)?})
             ).optional()?;
             if !grant.is_some_and(|g| g.check(true).is_ok()) {
                 continue;
@@ -66,7 +66,7 @@ impl Session {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
             items.push(json!({"project":project,"waiting":waiting,"latest":latest}));
-            live.push((project, owner));
+            live.push((project, owner, binding));
         }
         tx.commit()?;
         self.scope = Some(scope);

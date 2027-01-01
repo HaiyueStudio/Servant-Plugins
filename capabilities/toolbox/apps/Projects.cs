@@ -21,6 +21,8 @@ internal static partial class App {
         public long expires{get;set;}
         public bool bound{get;set;}
         public bool paired{get;set;}
+        public bool paused{get;set;}
+        public long revision{get;set;}
         public long contacted{get;set;}
         public int inbox{get;set;}
         public int outbox{get;set;}
@@ -95,6 +97,9 @@ internal static partial class App {
     internal static Form ProjectForm(Func<Form,string,bool> confirm){
         var f=Panel("项目授权中心",676);
         f.ClientSize=new Size(952,676);f.MinimizeBox=true;
+        f.Controls[0].Width=284;
+        var toggle=ButtonAt(f,"暂停收发",329,14,144);
+        toggle.AccessibleName="暂停或恢复配对授权";
         var diagnose=ButtonAt(f,"连接诊断",487,14,141);
         var watch=ButtonAt(f,"后台监听指令",642,14,160);
         var refresh=ButtonAt(f,"刷新",817,14,111);
@@ -110,7 +115,7 @@ internal static partial class App {
         var root=Place(f,new TextBox{AccessibleName="项目目录",MaxLength=500},199,260,405,31,"");
         Place(f,new Label(),618,260,310,32,"可选，需对端支持 MCP roots/list");
         var grants=ProjectList(f,303,136,"生效中的授权",
-            new[]{"已授权 · 角色范围","项目代号","桌宠方向","待收 / 待送","最近连接","有效至"},new[]{177,135,110,107,171,173});
+            new[]{"已授权 · 角色范围","项目代号","桌宠方向","待收 / 待送","连接状态 / 时间","有效至"},new[]{177,135,110,107,171,173});
         var connect=ButtonAt(f,"查看连接配置",24,455,176);
         var revoke=ButtonAt(f,"撤销并清空",213,455,156);
         var mail=ButtonAt(f,"项目收发",383,455,133);
@@ -118,6 +123,10 @@ internal static partial class App {
         var output=Place(f,new TextBox{Multiline=true,ReadOnly=true,BackColor=Color.White,
             AccessibleName="本机 MCP 配置或后台监听指令",ScrollBars=ScrollBars.Vertical},24,509,904,86,"");
         Place(f,new Label(),24,608,907,64,"仅限本机 stdio MCP。选中授权后查看配置，手动放入受信任客户端的对应项目。配置仅供当前 Windows 用户使用，请勿分享。项目代号是本地信箱名，不能证明 ChatGPT 项目身份。不会自动读取聊天记录或监听窗口。");
+        foreach(var button in new[]{toggle,diagnose,watch,revoke,mail,connect,allow,dismiss}){
+            var background=button.BackColor;
+            button.EnabledChanged+=(o,e)=>button.BackColor=button.Enabled?background:Color.FromArgb(221,230,236);
+        }
         bool busy=false;
         Action ready=()=>{
             refresh.Enabled=!busy;
@@ -125,14 +134,18 @@ internal static partial class App {
             restrict.Enabled=!busy;root.Enabled=restrict.Checked&&!busy;
             allow.Enabled=dismiss.Enabled=!busy&&Selection(pending)!=null;
             var row=Selection(grants);
-            diagnose.Enabled=revoke.Enabled=mail.Enabled=!busy&&row!=null;
-            connect.Enabled=!busy&&row!=null&&row.paired;
-            watch.Enabled=!busy&&row!=null&&(row.mode=="in"||row.mode=="both");
+            bool active=!busy&&row!=null&&!row.paused;
+            revoke.Enabled=!busy&&row!=null;
+            toggle.Enabled=!busy&&row!=null&&row.paired;
+            toggle.Text=row!=null&&row.paused?"恢复收发":"暂停收发";
+            diagnose.Enabled=mail.Enabled=active;
+            connect.Enabled=active&&row.paired;
+            watch.Enabled=active&&(row.mode=="in"||row.mode=="both");
         };
         // Produce only a command preview. Never access the clipboard or start a subscription.
         watch.Click+=(o,e)=>{
             var row=Selection(grants);
-            if(busy||row==null||(row.mode!="in"&&row.mode!="both"))return;
+            if(busy||row==null||row.paused||(row.mode!="in"&&row.mode!="both"))return;
             output.Clear();
             if(row.expires<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()){
                 status.Text="授权已过期，请刷新。";
@@ -166,16 +179,50 @@ internal static partial class App {
                 pending.Items.Add(new ListViewItem(new[]{row.code,row.scope,row.name,When(row.expires)}){Tag=row});
             }
             foreach(var row in data.grants){
-                grants.Items.Add(new ListViewItem(new[]{row.scope,row.name,Mode(row.mode)+(row.bound?" · 限":""),row.inbox+" / "+row.outbox,
-                    row.paired?When(row.contacted):"手动配对",When(row.expires)}){Tag=row});
+                var item=new ListViewItem(new[]{row.scope,row.name,Mode(row.mode)+(row.bound?" · 限":""),row.inbox+" / "+row.outbox,
+                    row.paused?"已暂停":row.paired?When(row.contacted):"手动配对",When(row.expires)}){Tag=row};
+                if(row.paused){
+                    item.ForeColor=Color.FromArgb(120,71,5);
+                    item.BackColor=Color.FromArgb(255,243,215);
+                }
+                grants.Items.Add(item);
             }
-            status.Text=String.Format("待确认 {0} 项    生效中 {1} 项",data.pending.Length,data.grants.Length);
+            int paused=data.grants.Count(g=>g.paused);
+            status.Text=String.Format("待确认 {0} 项    生效中 {1} 项    已暂停 {2} 项",data.pending.Length,data.grants.Length-paused,paused);
         };
         ready();
+        // Another instance can pause/revoke this grant while a launch
+        // configuration or background command is selected for copying.
+        var checkPreview=new Timer{Interval=2500};
+        bool checking=false;
+        checkPreview.Tick+=async(o,e)=>{
+            if(checking||busy||output.TextLength==0)return;
+            var selection=Selection(grants);
+            if(selection==null){output.Clear();return;}
+            checking=true;
+            try{
+                bool valid=false;
+                try{
+                    var data=await Task.Run(()=>Admin(new{op="list"}));
+                    valid=data.grants.Any(g=>g.id==selection.id&&g.scope==selection.scope&&
+                        g.name==selection.name&&g.revision==selection.revision&&!g.paused&&
+                        g.mode==selection.mode&&g.expires==selection.expires&&g.bound==selection.bound&&
+                        g.paired==selection.paired&&g.expires>DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                }catch(Exception){/* A failed recheck must not keep the preview visible. */}
+                if(!valid&&!f.IsDisposed&&!busy&&selection==Selection(grants)&&output.TextLength>0){
+                    output.Clear();
+                    grants.SelectedItems.Clear();
+                    status.Text="授权已变更或无法核对，已隐藏预览。请刷新。";
+                }
+            }finally{checking=false;}
+        };
+        output.TextChanged+=(o,e)=>checkPreview.Enabled=output.TextLength>0;
+        f.Disposed+=(o,e)=>checkPreview.Dispose();
         f.Shown+=(o,e)=>refresh.PerformClick();
-        foreach(var button in new[]{refresh,allow,dismiss,connect,revoke})button.Click+=async(o,e)=>{
+        foreach(var button in new[]{refresh,allow,dismiss,connect,revoke,toggle})button.Click+=async(o,e)=>{
             if(busy)return;
             object request=null;
+            bool resuming=false;
             if(button==allow||button==dismiss){
                 var row=Selection(pending);
                 if(row==null)return;
@@ -197,11 +244,22 @@ internal static partial class App {
                     (uri==null?"\n未限制客户端目录":"\n只限目录    "+root.Text.Trim()+"\n依赖客户端如实报告唯一的目录。")+
                     "\n\n批准后，本机持有该连接配置的程序可在授权范围内收发。请只在一个受信任的项目里使用。"))return;
                 request=new{op=button==allow?"approve":"dismiss",row.code,row.scope,row.name,mode=direction,seconds=duration,root=uri};
+            }else if(button==toggle){
+                var row=Selection(grants);
+                if(row==null||!row.paired)return;
+                resuming=row.paused;
+                string caption=resuming?"恢复收发":"暂停收发";
+                string detail=resuming
+                    ?"继续使用原配置，需重启对端连接并重新开启监听。\n原配置的所有持有者都能重新连接。若已不再信任，请撤销。"
+                    :"保留信箱、回执和原到期时间。到期仍会清空。\n暂停会停用对端连接与此前的待确认指令，不会撤回已显示或保存的内容。";
+                if(!confirm(f,caption+"    "+row.Identity+"\n"+Mode(row.mode)+(row.bound?"    已限制目录":"    未限定目录")+
+                    "\n有效至    "+When(row.expires)+"\n\n"+detail+"\n\n确认"+caption+"？"))return;
+                request=new{op=resuming?"resume":"pause",row.id,row.scope,row.name,row.mode,row.expires,row.bound,row.revision};
             }else if(button==connect||button==revoke){
                 var row=Selection(grants);
                 if(row==null)return;
                 if(button==revoke&&!confirm(f,"撤销 "+row.Identity+" 的授权？\n该配置将停止工作，所有未确认收发消息会一起清空。"))return;
-                request=new{op=button==connect?"config":"revoke",row.id,row.scope,row.name};
+                request=new{op=button==connect?"config":"revoke",row.id,row.scope,row.name,row.revision};
             }
             busy=true;ready();output.Clear();status.Text="正在核对本机记录…";
             try{
@@ -217,6 +275,7 @@ internal static partial class App {
                         mode.SelectedIndex=0;ttl.SelectedIndex=0;root.Clear();restrict.Checked=false;
                         status.Text="已批准。请在下表选择对应授权，查看连接配置。";
                     }
+                    if(button==toggle)status.Text=resuming?"已恢复。请重启对端连接，按需重新开启监听。":"已暂停。原到期时间不变，届时清空信箱。";
                     if(button==revoke)status.Text="已撤销并清空该信箱。";
                 }
             }catch(Exception ex){status.Text=ex.Message;}

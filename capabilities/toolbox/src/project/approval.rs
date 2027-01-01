@@ -8,7 +8,9 @@ pub(super) fn setup(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS profiles(owner INTEGER PRIMARY KEY REFERENCES grants ON DELETE CASCADE,
         selector TEXT UNIQUE NOT NULL, sealed BLOB NOT NULL, contacted INTEGER);
         CREATE TABLE IF NOT EXISTS root_bindings(owner INTEGER PRIMARY KEY REFERENCES grants ON DELETE CASCADE,
-        fingerprint TEXT NOT NULL);")?;
+        fingerprint TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS grant_revisions(owner INTEGER PRIMARY KEY REFERENCES grants ON DELETE CASCADE,
+        revision INTEGER NOT NULL CHECK (revision>0));")?;
     Ok(())
 }
 pub(super) fn expire(db: &Connection) -> Result<()> {
@@ -62,16 +64,20 @@ fn grant_info(db: &Connection, scope: Option<&str>) -> Result<Vec<Value>> {
         "SELECT g.id,g.scope,g.project,g.mode,g.expires,p.selector IS NOT NULL,
         coalesce(p.contacted,0),
         (SELECT count(*) FROM messages WHERE owner=g.id AND direction=1),
-        (SELECT count(*) FROM messages WHERE owner=g.id AND direction=0),EXISTS(SELECT 1 FROM root_bindings WHERE owner=g.id)
+        (SELECT count(*) FROM messages WHERE owner=g.id AND direction=0),EXISTS(SELECT 1 FROM root_bindings WHERE owner=g.id),
+        coalesce((SELECT revision FROM grant_revisions WHERE owner=g.id),0)
         FROM grants g LEFT JOIN profiles p ON p.owner=g.id
         WHERE (?1 IS NULL OR g.scope=?1) AND g.expires>unixepoch()
         ORDER BY g.id DESC LIMIT 256",
     )?;
-    let entries=q.query_map([scope],|r|Ok(json!({
+    let entries=q.query_map([scope],|r|{
+        let mode:String=r.get(3)?;
+        Ok(json!({
         "id":r.get::<_,i64>(0)?,"scope":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,
-        "mode":r.get::<_,String>(3)?,"expires":r.get::<_,i64>(4)?,"paired":r.get::<_,bool>(5)?,
+        "mode":mode.strip_prefix("paused:").unwrap_or(&mode),
+        "paused":mode.starts_with("paused:"),"revision":r.get::<_,i64>(10)?,"expires":r.get::<_,i64>(4)?,"paired":r.get::<_,bool>(5)?,
         "contacted":r.get::<_,i64>(6)?,"inbox":r.get::<_,i64>(7)?,"outbox":r.get::<_,i64>(8)?,"bound":r.get::<_,bool>(9)?
-    })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    }))})?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(entries)
 }
 pub(super) fn overview(db: &Connection, scope: &str) -> Result<String> {
@@ -88,6 +94,12 @@ pub(super) fn overview(db: &Connection, scope: &str) -> Result<String> {
                 Some("out") => "只发",
                 _ => "双向",
             };
+            if r["paused"] == true {
+                return format!(
+                    "{} · 已暂停 · {direction} · 请在项目授权中心恢复",
+                    r["name"].as_str().unwrap_or_default()
+                );
+            }
             format!(
                 "{} · {direction} · 待收 {} · 待送 {}",
                 r["name"].as_str().unwrap_or_default(),
@@ -164,7 +176,25 @@ pub(super) fn digest(db: &Connection, selector: &str) -> Result<String> {
 fn handle(db: &Connection, v: &Value) -> Result<Value> {
     let tx = mail::transaction(db)?;
     expire(&tx)?;
+    if matches!(
+        v["op"].as_str(),
+        Some(
+            "config"
+                | "revoke"
+                | "diagnostics"
+                | "clearActivity"
+                | "history"
+                | "preview"
+                | "withdraw"
+                | "receive"
+                | "post"
+        )
+    ) {
+        pause::check_snapshot(&tx, v)?;
+    }
     let response = match v["op"].as_str() {
+        Some("pause") => pause::change(&tx, v, true)?,
+        Some("resume") => pause::change(&tx, v, false)?,
         Some("list") => {
             let mut q = tx.prepare(
                 "SELECT code,scope,project,expires FROM pairing ORDER BY expires DESC LIMIT 32",
@@ -260,6 +290,115 @@ mod tests {
         assert!(digest(&db, &selector).is_err());
         assert_eq!(
             db.query_row("SELECT count(*) FROM profiles", [], |r| r.get::<_, i64>(0))?,
+            0
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+
+    fn approved(mode: &str) -> Result<(Connection, Value)> {
+        let db = Connection::open_in_memory()?;
+        schema(&db)?;
+        let code = pending(&db, "whale/test", "studio")?;
+        handle(
+            &db,
+            &json!({"op":"approve","scope":"whale/test","name":"studio","mode":mode,
+            "seconds":900,"code":code,"root":"file:///D:/Fixtures/Studio"}),
+        )?;
+        let mut row = grant_info(&db, None)?.remove(0);
+        row["op"] = json!("pause");
+        Ok((db, row))
+    }
+
+    #[test]
+    fn pause_preserves_queue_and_rejects_old_sessions() -> Result<()> {
+        for direction in ["in", "out", "both"] {
+            let (db, pause) = approved(direction)?;
+            let selector: String =
+                db.query_row("SELECT selector FROM profiles", [], |r| r.get(0))?;
+            let key = digest(&db, &selector)?;
+            let inbound = direction != "out";
+            let g = remote(&db, &key)?;
+            let mid = g.send(&db, inbound, "keep")?;
+            let paused = handle(&db, &pause)?;
+            assert_eq!(paused, json!({"paused":true,"revision":1}));
+            assert!(handle(&db, &pause).is_err());
+            assert!(remote(&db, &key).is_err() && digest(&db, &selector).is_err());
+            assert!(local(&db, "whale/test", "studio").is_err());
+            assert!(overview(&db, "whale/test")?.contains("已暂停"));
+            let mut resume = grant_info(&db, None)?.remove(0);
+            assert_eq!(resume["mode"], direction);
+            assert_eq!(resume["expires"], pause["expires"]);
+            resume["op"] = json!("resume");
+            assert_eq!(handle(&db, &resume)?["revision"], 2);
+            assert!(handle(&db, &resume).is_err() && handle(&db, &pause).is_err());
+            let fresh = digest(&db, &selector)?;
+            assert_ne!(fresh, key);
+            assert!(remote(&db, &key).is_err());
+            let active = remote(&db, &fresh)?;
+            assert_eq!(active.mode, direction);
+            assert_eq!(
+                active.next(&db, inbound)?.unwrap(),
+                (mid, "keep".to_string())
+            );
+            assert_eq!(active.check(!inbound).is_ok(), direction == "both");
+            assert_eq!(grant_info(&db, None)?[0]["expires"], pause["expires"]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn pause_is_scoped_atomic_and_cannot_change_approved_limits() -> Result<()> {
+        let (db, pause) = approved("in")?;
+        for (field, value) in [
+            ("name", json!("other")),
+            ("scope", json!("maple/test")),
+            ("id", json!(2)),
+            ("revision", Value::Null),
+            ("mode", json!("both")),
+            ("expires", json!(1)),
+            ("bound", json!(false)),
+        ] {
+            let mut stale = pause.clone();
+            stale[field] = value;
+            assert!(handle(&db, &stale).is_err());
+            assert_eq!(grant_info(&db, None)?[0]["revision"], 0);
+        }
+        handle(&db, &pause)?;
+        for update in [
+            "UPDATE grants SET mode='paused:both'",
+            "UPDATE grants SET expires=expires+600",
+            "UPDATE root_bindings SET fingerprint='other'",
+            "DELETE FROM root_bindings",
+            "UPDATE profiles SET sealed=x'42'",
+        ] {
+            db.execute_batch("SAVEPOINT changed")?;
+            db.execute_batch(update)?;
+            let mut row = grant_info(&db, None)?.remove(0);
+            row["op"] = json!("resume");
+            assert!(pause::change(&db, &row, false).is_err());
+            db.execute_batch("ROLLBACK TO changed; RELEASE changed;")?;
+        }
+        let mut row = grant_info(&db, None)?.remove(0);
+        row["op"] = json!("resume");
+        db.execute_batch("CREATE TRIGGER block_resume BEFORE UPDATE ON grants BEGIN SELECT RAISE(ABORT,'stop'); END;")?;
+        assert!(handle(&db, &row).is_err());
+        db.execute_batch("DROP TRIGGER block_resume;")?;
+        assert_eq!(handle(&db, &row)?["revision"], 2);
+        db.execute("UPDATE grants SET expires=0", [])?;
+        assert!(
+            handle(&db, &json!({"op":"list"}))?["grants"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM grant_revisions", [], |r| r
+                .get::<_, i64>(0))?,
             0
         );
         Ok(())

@@ -6,6 +6,7 @@ pub(crate) mod copy;
 mod draft;
 pub mod inbox;
 mod mail;
+mod pause;
 mod reply;
 mod vault;
 mod workspace;
@@ -98,6 +99,15 @@ struct Grant {
     mode: String,
 }
 impl Grant {
+    // Keep the subscription tied to the link it observed, even if a pause
+    // and resume both happen between consecutive reads.
+    fn subscription_key(&self, db: &Connection) -> Result<String> {
+        Ok(
+            db.query_row("SELECT digest FROM grants WHERE id=?", [self.id], |r| {
+                r.get(0)
+            })?,
+        )
+    }
     fn check(&self, inbound: bool) -> Result<()> {
         ensure!(
             self.mode == "both" || self.mode == if inbound { "in" } else { "out" },
@@ -107,17 +117,27 @@ impl Grant {
     }
 }
 fn local(db: &Connection, scope: &str, name: &str) -> Result<Grant> {
-    db.query_row(
-        "SELECT id,mode FROM grants WHERE scope=? AND project=? AND expires>unixepoch()",
-        params![scope, name],
-        |r| {
-            Ok(Grant {
-                id: r.get(0)?,
-                mode: r.get(1)?,
-            })
-        },
-    )
-    .context("当前角色或项目未授权")
+    let grant = db
+        .query_row(
+            "SELECT id,mode FROM grants WHERE scope=? AND project=? AND expires>unixepoch()",
+            params![scope, name],
+            |r| {
+                Ok(Grant {
+                    id: r.get(0)?,
+                    mode: r.get(1)?,
+                })
+            },
+        )
+        .context("当前角色或项目未授权")?;
+    ensure!(
+        !grant.mode.starts_with("paused:"),
+        "项目授权已暂停，请在项目授权中心恢复"
+    );
+    ensure!(
+        matches!(grant.mode.as_str(), "in" | "out" | "both"),
+        "项目授权方向无效"
+    );
+    Ok(grant)
 }
 fn remote(db: &Connection, digest: &str) -> Result<Grant> {
     db.query_row(
@@ -142,6 +162,7 @@ struct Subscription {
     scope: String,
     name: String,
     owner: i64,
+    binding: String,
     last: i64,
     when: Instant,
 }
@@ -197,6 +218,7 @@ impl Watch {
                     scope: scope.into(),
                     name: name.into(),
                     owner: grant.id,
+                    binding: grant.subscription_key(&tx)?,
                     last: 0,
                     when: Instant::now(),
                 });
@@ -282,7 +304,10 @@ impl Watch {
                 };
                 let tx = mail::transaction(db)?;
                 let g = local(&tx, scope, &sub.name)?;
-                ensure!(g.id == sub.owner, "原授权已更换，请重新开启监听");
+                ensure!(
+                    g.id == sub.owner && g.subscription_key(&tx)? == sub.binding,
+                    "原授权已更换，请重新开启监听"
+                );
                 let id: Option<i64> = tx.query_row(
                     "SELECT min(id) FROM messages WHERE owner=? AND direction=1",
                     [g.id],

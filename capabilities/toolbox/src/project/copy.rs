@@ -18,6 +18,8 @@ enum Kind {
 #[serde(deny_unknown_fields)]
 struct Source {
     id: i64,
+    #[serde(default)]
+    revision: i64,
     scope: String,
     name: String,
     message: i64,
@@ -35,7 +37,10 @@ impl Source {
             "缺少有效的收件编号或范围"
         );
         let g = local(db, &self.scope, &self.name)?;
-        ensure!(g.id == self.id, "原授权已更换");
+        ensure!(
+            g.id == self.id && pause::revision(db, g.id)? == self.revision,
+            "原授权已更换"
+        );
         if require_taken {
             ensure!(
                 g.state(db, true, self.message)? == "taken",
@@ -247,8 +252,10 @@ impl Watch {
             .unwrap_or(rest.trim())
             .parse::<i64>()
             .context("收件编号无效")?;
+        let id = local(&db, scope, name)?.id;
         let source = Source {
-            id: local(&db, scope, name)?.id,
+            id,
+            revision: pause::revision(&db, id)?,
             scope: scope.into(),
             name: name.into(),
             message,
@@ -323,6 +330,7 @@ mod tests {
             db,
             Source {
                 id: g.id,
+                revision: 0,
                 scope: scope.into(),
                 name: "copy".into(),
                 message,
