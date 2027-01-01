@@ -41,6 +41,16 @@ try {
             throw "Invalid tool authorization metadata for $operation"
         }
     }
+    foreach($operation in 'office.recent','office.locate','office.handoff','office.revokehandoff'){
+        $entry=@($inventory.tools|Where-Object id -ceq $operation)
+        $required=if($operation -eq 'office.recent'){'format'}else{'id'}
+        $effect=if($operation -eq 'office.handoff'){'grant'}elseif($operation -eq 'office.revokehandoff'){'revoke'}else{'read'}
+        if($entry.Count -ne 1 -or $entry[0].oneUseTicket -or $entry[0].effect -cne $effect -or
+            $entry[0].inputSchema.additionalProperties -or
+            ($entry[0].inputSchema.required|Join-String -Separator ',') -cne $required){
+            throw "Invalid recent output metadata for $operation"
+        }
+    }
     foreach($operation in 'office.columnchart','office.linechart'){
         $entry=@($inventory.tools|Where-Object id -ceq $operation)
         if($entry.Count -ne 1 -or $entry[0].oneUseTicket -or $entry[0].effect -cne 'create' -or

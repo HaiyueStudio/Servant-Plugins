@@ -46,7 +46,7 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 
 | 模式 | 执行中的行为 |
 |---|---|
-| abort | 请求终止文本处理、Office 摘要读取或控件查看，已完成时仍可能返回结果 |
+| abort | 请求终止文本处理、Office 摘要或成果记录读取、文件核对或控件查看，已完成时仍可能返回结果 |
 | stop_and_save | 录屏提前结束并保存已录帧，尚未采到画面时可能不生成文件 |
 | none | 执行后不可撤销，返回 not_cancellable 时继续 poll |
 
@@ -58,6 +58,10 @@ call 返回 state 为 started 以及本次连接内的 job。按任务编号轮�
 |---|---|---|
 | text.count、text.unique、text.tasks、text.tidy | text | data.text、summary、count、lines、han、words、characters |
 | flow.checklist | title、body | 用文本助手与 Office 生成 XLSX，附带 count |
+| office.recent | format、可选 page | 生成记录 items、总数 total、页码 page 和页数 pages |
+| office.locate | id | 通过核对后返回 id、path、format、bytes、sha256 |
+| office.handoff | id | 本机桌面交接 ticket、id 和 ttlSeconds |
+| office.revokehandoff | id | id 与 active=false |
 | office.document、office.sheet、office.budget | title、body | 新建的 DOCX 或 XLSX |
 | office.columnchart、office.linechart | title、body | 含可编辑柱状图、折线图的 XLSX，另附 chart、categories、series |
 | office.weekly、office.minutes | title、sections | 三段非空文本组成的数组，生成 DOCX |
@@ -178,3 +182,28 @@ npm run check:inbox 使用受控本地 MCP 对端、两个临时游戏驱动和�
 - 对已交付的原件单独调用 `servant_ack`。发送关联回复不会推进收件队列。可用 `servant_status` 查询刚发出的 queued 编号。回复可以在确认之前发送，也可在原件仍有回执期间发送。
 - 读取时只有关联回复才包含 message.replyTo。旧客户端无法表明关联关系时，不得自动猜测或把一条回复降级成普通发件。MCP 没有列举其他信箱、浏览整组会话或获取桌宠草稿的操作。
 - `npm run check:projects` 在临时目录覆盖项目授权中心、旧有直发、草稿及回执。运行 `python -B -X utf8 capabilities/toolbox/tools/draft_deadline.py` 可另测真实两分钟超时。使用模拟对端，不需要外部账号。
+
+## 受限成果查询与桌面交接
+
+工具箱 0.14.0 支持以下调用。desktop 是独立应用保留的范围，不能通过工具 API 绑定。受信任的宿主仍需从本地身份与项目取得真实 scope，并分别授予必要操作。
+
+~~~js
+export async function lastReport(installation, scope) {
+  return withToolbox({
+    executable: installation.executable,
+    sha256: installation.sha256,
+    scope,
+    allow: ['office.recent', 'office.locate']
+  }, async ({call}) => {
+    const {data} = await call('office.recent', {format: 'docx', page: 1});
+    const first = data.items[0];
+    if (!first) return null;
+    return (await call('office.locate', {id: first.id})).data;
+  });
+}
+~~~
+
+- recent 的 format 取 all、docx、xlsx、png 或 avi。page 为 1 至 8 的整数，省略时为 1。每页最多 8 条，先筛选后分页，页码超出实际页数会失败。每项只有 id、format、bytes、utc。记录可能已经过时，不能视为访问文件内容的授权。索引仅覆盖新版生成的最近 64 份文件。
+- locate 接受 10 位十六进制成果编号，核对文件大小和 SHA-256 后返回路径。不会启动进程打开成果。不要将返回路径拼接成命令。
+- handoff 的 effect 为 grant，revokehandoff 的 effect 为 revoke。两者分别授权，均接受 id。只在用户明确要求时签发或撤销。oneUseTicket 描述输入是否需要一次性凭证，handoff 生成的凭证属于输出。结果含敏感信息，禁止记录或发给模型。仅供本机 Office 或 Window 桌面窗口手动输入，签发后两分钟有效，仅可接收一次。签发新码或撤销可阻止旧窗口继续操作，不能撤回已显示的信息。过期的凭证文件在后续签发时逐步清理。
+- 同一 Windows 用户下的可信调用方仍可自行选择 scope。工具 API 的范围隔离依赖调用方核实身份，不构成系统用户之间的权限边界。

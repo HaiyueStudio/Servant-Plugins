@@ -254,6 +254,7 @@ internal static partial class App {
     }
     internal static Form WindowForm(Func<IntPtr,IEnumerable<Ticket>> choices,Func<Form,string,bool> confirm){
         var f=Panel("窗口助手",617);
+        ResultsButton(f,448);
         var binding=ScopeField(f,532);
         var windows=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList},24,66,456,31,"");
         var refresh=ButtonAt(f,"刷新",494,61,100);

@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
+    Filter,
+    Artifact,
     Text,
     Ticket,
     Draft,
@@ -33,6 +35,38 @@ macro_rules! tool {
     };
 }
 pub const TOOLS: &[Tool] = &[
+    tool!(
+        "Office",
+        "recent",
+        ["最近成果"],
+        Filter,
+        "read",
+        "查看当前范围最近生成记录，可选全部、文档、表格、截图或录屏"
+    ),
+    tool!(
+        "Office",
+        "locate",
+        ["核对成果"],
+        Artifact,
+        "read",
+        "按编号校验文件内容并返回路径，不打开文件"
+    ),
+    tool!(
+        "Office",
+        "handoff",
+        ["交给桌面"],
+        Artifact,
+        "grant",
+        "为本机成果窗口生成一份文件的两分钟一次性交接码"
+    ),
+    tool!(
+        "Office",
+        "revokehandoff",
+        ["撤销交接"],
+        Artifact,
+        "revoke",
+        "停止指定成果的交接，不删除文件"
+    ),
     tool!(
         "Flow",
         "checklist",
@@ -230,6 +264,14 @@ pub const TOOLS: &[Tool] = &[
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Input {
+    Filter {
+        format: String,
+        #[serde(default = "first_page")]
+        page: u8,
+    },
+    Artifact {
+        id: String,
+    },
     Text {
         text: String,
     },
@@ -245,6 +287,9 @@ pub enum Input {
         sections: [String; 3],
     },
 }
+fn first_page() -> u8 {
+    1
+}
 fn title_ok(s: &str) -> bool {
     !s.trim().is_empty()
         && s.encode_utf16().count() <= 128
@@ -258,7 +303,7 @@ impl Tool {
     pub fn cancel_mode(&self) -> &'static str {
         match self.op {
             "record" => "stop_and_save",
-            "inspect" | "review" => "abort",
+            "inspect" | "review" | "recent" | "locate" => "abort",
             _ if self.shape == Shape::Text => "abort",
             _ => "none",
         }
@@ -273,6 +318,8 @@ impl Tool {
     fn limit(&self) -> usize {
         match self.shape {
             _ if self.app == "Flow" => 16000,
+            Shape::Filter => 8,
+            Shape::Artifact => 10,
             Shape::Text => 16000,
             Shape::Ticket => 32,
             _ => 48000,
@@ -282,6 +329,10 @@ impl Tool {
         let string = json!({"type":"string","minLength":1});
         let title = json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[^|｜\\u0000-\\u001F]+$"});
         let props = match self.shape {
+            Shape::Filter => {
+                json!({"format":{"type":"string","enum":["all","docx","xlsx","png","avi"]},"page":{"type":"integer","minimum":1,"maximum":8,"default":1}})
+            }
+            Shape::Artifact => json!({"id":{"type":"string","pattern":"^[0-9a-fA-F]{10}$"}}),
             Shape::Text => json!({"text":string}),
             Shape::Ticket => json!({"ticket":{"type":"string","pattern":"^[0-9a-fA-F]{32}$"}}),
             Shape::Draft => json!({"title":title,"body":string}),
@@ -290,7 +341,12 @@ impl Tool {
                 "items":{"type":"string","minLength":1,"pattern":"^[^|｜]+$"}}})
             }
         };
-        let required = props.as_object().unwrap().keys().collect::<Vec<_>>();
+        let required = props
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| k.as_str() != "page")
+            .collect::<Vec<_>>();
         json!({"id":self.id(),"command":self.names[0],"description":self.summary,
             "effect":self.effect,"oneUseTicket":self.shape==Shape::Ticket,"maxArgumentBytes":self.limit(),
             "timeoutMs":self.timeout_ms(),"cancel":self.cancel_mode(),
@@ -298,6 +354,18 @@ impl Tool {
     }
     pub fn argument(&self, input: Input) -> Result<String> {
         let arg = match (self.shape, input) {
+            (Shape::Filter, Input::Filter { format, page }) => {
+                ensure!((1..=8).contains(&page), "页码须为 1 至 8");
+                ensure!(
+                    matches!(format.as_str(), "all" | "docx" | "xlsx" | "png" | "avi"),
+                    "未知文件类型"
+                );
+                format!("{format} {page}")
+            }
+            (Shape::Artifact, Input::Artifact { id }) => {
+                check_artifact(&id)?;
+                id
+            }
             (Shape::Text, Input::Text { text }) => text,
             (Shape::Ticket, Input::Ticket { ticket }) => {
                 ensure!(
@@ -338,14 +406,52 @@ pub fn by_id(id: &str) -> Option<&'static Tool> {
 pub fn inventory() -> Value {
     json!({"v":1,"tools":TOOLS.iter().map(Tool::describe).collect::<Vec<_>>()})
 }
+fn check_artifact(id: &str) -> Result<()> {
+    ensure!(
+        id.len() == 10 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "请输入最近成果中的 10 位编号"
+    );
+    Ok(())
+}
 pub fn parse(text: &str) -> Result<(&'static Tool, &str)> {
-    let Some((name, args)) = text.trim_start().split_once(char::is_whitespace) else {
-        bail!("需要操作和参数")
-    };
+    let (name, args) = text
+        .trim_start()
+        .split_once(char::is_whitespace)
+        .unwrap_or((text.trim(), ""));
     let Some(tool) = TOOLS.iter().find(|t| t.names.contains(&name)) else {
         bail!("未注册的工具")
     };
     let arg = match tool.shape {
+        Shape::Filter => match args.trim() {
+            "" | "全部" | "all" => "all",
+            "文档" | "docx" => "docx",
+            "表格" | "xlsx" => "xlsx",
+            "截图" | "png" => "png",
+            "录屏" | "avi" => "avi",
+            raw if raw.split_once(' ').is_some_and(|(kind, page)| {
+                matches!(
+                    kind,
+                    "全部"
+                        | "文档"
+                        | "表格"
+                        | "截图"
+                        | "录屏"
+                        | "all"
+                        | "docx"
+                        | "xlsx"
+                        | "png"
+                        | "avi"
+                ) && matches!(page.as_bytes(), [b'1'..=b'8'])
+            }) =>
+            {
+                raw
+            }
+            _ => bail!("请选择全部、文档、表格、截图或录屏，可在分类后加页码 1 至 8"),
+        },
+        Shape::Artifact => {
+            check_artifact(args.trim())?;
+            args.trim()
+        }
         Shape::Text => args,
         _ if matches!(tool.op, "sheet" | "budget" | "columnchart" | "linechart") => {
             args.trim_matches([' ', '\r', '\n'])
@@ -385,6 +491,49 @@ fn registration_is_unambiguous() {
             .unwrap()
             .argument(Input::Text {
                 text: "文".repeat(5400)
+            })
+            .is_err()
+    );
+}
+
+#[test]
+fn recent_and_handoff_reject_paths_and_ambiguous_input() {
+    assert_eq!(parse("最近成果").unwrap().1, "all");
+    assert_eq!(parse("最近成果 全部 2").unwrap().1, "全部 2");
+    assert!(parse("最近成果 文档 9").is_err());
+    assert_eq!(parse("最近成果 截图").unwrap().1, "png");
+    assert_eq!(parse("交给桌面 123456789A").unwrap().1, "123456789A");
+    for command in [
+        "最近成果 C:/",
+        "交给桌面",
+        "交给桌面 ../abc1234",
+        "核对成果 0000000000 /open",
+        "核对成果 123456789g",
+    ] {
+        assert!(parse(command).is_err());
+    }
+    assert!(
+        by_id("office.recent")
+            .unwrap()
+            .argument(Input::Filter {
+                format: "exe".into(),
+                page: 1
+            })
+            .is_err()
+    );
+    assert!(
+        by_id("office.locate")
+            .unwrap()
+            .argument(Input::Artifact {
+                id: "/windows/x".into()
+            })
+            .is_err()
+    );
+    assert!(
+        by_id("office.handoff")
+            .unwrap()
+            .argument(Input::Ticket {
+                ticket: "a".repeat(32)
             })
             .is_err()
     );

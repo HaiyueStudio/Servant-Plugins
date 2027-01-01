@@ -125,6 +125,14 @@ def window(root):
         wait_stream(root)
     assert not list(root.rglob('*.avi.tmp'))
     assert len(list((root / 'HaiyuePet/tools/output' / key(OWNER)).glob('*.avi'))) == 2
+    with connect(root,['office.recent','office.locate']) as api:
+        for fmt in ('png','avi'):
+            items=invoke(api,'office.recent',format=fmt)['items']
+            assert len(items)==(2 if fmt=='avi' else 1)
+            for row in items:
+                path=artifact(root,invoke(api,'office.locate',id=row['id']))
+                assert path.suffix=='.'+fmt and path.stat().st_size==row['bytes']
+    print('PASS actual PNG and both completed AVI files indexed and verified')
     print('PASS scoped capture, mismatched scope, replay, cancellation, stop to save, disconnect')
 
 
@@ -148,7 +156,7 @@ def integration(root):
     exe = root / 'tools/dist/servant-tools.exe'
     catalog = json.loads(subprocess.check_output([exe, '--tool-catalog']))
     ids = [t['id'] for t in catalog['tools']]
-    assert len(ids) == len(set(ids)) == 24
+    assert len(ids) == len(set(ids)) == 28
     assert all(not t['inputSchema']['additionalProperties'] for t in catalog['tools'])
     assert all(t['oneUseTicket'] for t in catalog['tools'] if t['id'].startswith('window.'))
     assert not any('project' in item for item in ids)
@@ -167,7 +175,7 @@ def integration(root):
         counts = finish(api, job)['data']
         assert (counts['characters'], counts['han'], counts['words'], counts['lines']) == (14,2,1,2), counts
         assert api('poll', job=job)['error']['code'] == 'unknown_job'
-    print('PASS 24 schema entries, least privilege, input rejection, one in-flight job')
+    print('PASS 28 schema entries, least privilege, input rejection, one in-flight job')
     with connect(root, ids) as api:
         for blocked in ['project.reply', 'project.send', 'servant_send', '确认发件', '回复项目']:
             denial=api('call', tool=blocked, input={})

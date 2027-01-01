@@ -66,6 +66,7 @@ internal static partial class App {
         return ChartSummary(draft.Grid)+"\n已生成 "+path;
     }
     static string Perform(string op,string arg,string scope){
+        if(op=="recent"||op=="locate"||op=="handoff"||op=="revokehandoff")return OutputOperation(op,arg,scope);
         if(op=="receivechart")return ReceiveChart(arg,scope);
         if(op=="review")return ReviewFile(arg,scope);
         if(op=="extract")return ExtractFile(arg,scope);

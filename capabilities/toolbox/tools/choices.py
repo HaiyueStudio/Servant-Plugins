@@ -26,7 +26,7 @@ def install(root):
     shutil.copyfile(BASE.parents[2]/'Servant/target/release/haiyue-pet.exe', root/'HaiyuePet.exe')
     subprocess.run(['pwsh','-NoProfile','-File',root/'tools/tools/register.ps1','Install'], check=True, timeout=20)
     lib=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319'
-    sources=[BASE/'apps'/(n+'.cs') for n in ('Common','Window','Movie','FormFill','Choice','ChoicePicker','Region','Privacy')]
+    sources=[BASE/'apps'/(n+'.cs') for n in ('Common','Recent','RecentForm','Window','Movie','FormFill','Choice','ChoicePicker','Region','Privacy')]
     subprocess.run([lib/'csc.exe','/nologo','/codepage:65001','/target:exe','/platform:x64',
                     '/main:ChoiceFixture','/out:'+str(root/'only-sample.exe'),'/lib:'+str(lib/'WPF'),
                     '/r:System.Security.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,'

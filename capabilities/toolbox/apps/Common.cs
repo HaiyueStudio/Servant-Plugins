@@ -32,10 +32,14 @@ internal static partial class App {
         using(var h=SHA256.Create())return h.ComputeHash(Utf8.GetBytes(
             "Servant.once.2\0"+typeof(T).Name+"\0"+token.ToUpperInvariant()+"\0"+scope));
     }
+    static string TicketFolder<T>() {
+        return typeof(T)==typeof(OutputPass)?Path.Combine(Grants,"outputs"):Grants;
+    }
     static string IssueOnce<T>(T target){return IssueScoped(target,"");}
     static string IssueScoped<T>(T target,string scope){
-        Directory.CreateDirectory(Grants);
-        foreach(string file in Directory.EnumerateFiles(Grants,"*.once").Take(300)){
+        string directory=TicketFolder<T>();
+        Directory.CreateDirectory(directory);
+        foreach(string file in Directory.EnumerateFiles(directory,"*.once").Take(300)){
             try{if(File.GetLastWriteTimeUtc(file)<DateTime.UtcNow.AddMinutes(-3))File.Delete(file);}catch(IOException){}
         }
         byte[] nonce=new byte[16];
@@ -46,7 +50,7 @@ internal static partial class App {
         var bytes=ProtectedData.Protect(Utf8.GetBytes(Json.Serialize(target)),entropy,DataProtectionScope.CurrentUser);
         if(bound)bytes=new byte[]{83,84,71,2}.Concat(bytes).ToArray();
         if(bytes.Length>65536)throw new InvalidDataException("授权信息过长。");
-        using(var f=new FileStream(Path.Combine(Grants,token+".once"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
+        using(var f=new FileStream(Path.Combine(directory,token+".once"),FileMode.CreateNew,FileAccess.Write,FileShare.None))
             f.Write(bytes,0,bytes.Length);
         return token;
     }
@@ -59,7 +63,7 @@ internal static partial class App {
     static T RedeemOnce<T>(string arg,string scope,bool requireBound=false){
         if(String.IsNullOrEmpty(arg)||arg.Length!=32||!arg.All(Uri.IsHexDigit))
             throw new InvalidDataException("请从桌面工具复制授权指令。");
-        string directory=Grants;
+        string directory=TicketFolder<T>();
         if(requireBound){
             foreach(var dir in new[]{Path.GetDirectoryName(Home),Home,Grants,Path.Combine(Grants,"charts"),Path.Combine(Grants,"charts",ScopeKey(scope))}){
                 if(!Directory.Exists(dir))throw new InvalidDataException("本档案与项目没有该图表草稿。");
@@ -84,18 +88,6 @@ internal static partial class App {
     }
     // Set only by local handlers. No command may supply a destination path.
     static object ReplyData;
-    static string Save(string scope, string extension, Action<Stream> write) {
-        string directory=Path.Combine(Home,"output",ScopeKey(scope));
-        Directory.CreateDirectory(directory);
-        string dest=Path.Combine(directory,DateTime.Now.ToString("yyyyMMdd-HHmmss-")+Guid.NewGuid().ToString("N").Substring(0,10)+extension);
-        var tmp=dest+".tmp";
-        try{
-            using(var stream=new FileStream(tmp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))write(stream);
-            File.Move(tmp,dest);
-            ReplyData=new {path=dest,format=extension.TrimStart('.'),bytes=new FileInfo(dest).Length};
-            return dest;
-        } finally {if(File.Exists(tmp))File.Delete(tmp);}
-    }
     static T Place<T>(Form f,T element,int x,int y,int w,int h,string text) where T:Control {
         element.SetBounds(x,y,w,h);element.Text=text;f.Controls.Add(element);return element;
     }
@@ -139,7 +131,8 @@ internal static partial class App {
                 if(!Object.Equals(input["v"],1))throw new InvalidDataException("版本不匹配");
                 string scope=(string)input["scope"];
                 if(String.IsNullOrWhiteSpace(scope)||scope.Length>512)throw new InvalidDataException("缺少作用域");
-                Respond(true,Perform((string)input["op"],(string)input["arg"],scope));
+                var answer=Perform((string)input["op"],(string)input["arg"],scope);
+                Respond(true,HistoryWarning+answer);
             }
             return 0;
         }catch(Exception e){ Respond(false,e.Message.Substring(0,Math.Min(e.Message.Length,400)),e is UnverifiedAction);return 1; }

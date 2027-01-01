@@ -23,6 +23,15 @@ const output=await withToolbox(config, async ({tools,call})=>{
   assert.equal(lines.data.text,'- [ ] 复查预算');
   return call('office.document',{title:'工作清单',body:lines.data.text});
 });
+await withToolbox({...config,allow:['office.recent','office.locate']},async ({call})=>{
+  const recent=await call('office.recent',{format:'docx',page:1});
+  const [entry]=recent.data.items;
+  assert.equal(entry.format,'docx');
+  assert(!entry.path);
+  const located=await call('office.locate',{id:entry.id});
+  assert.equal(located.data.path,output.data.path);
+  await assert.rejects(call('office.handoff',{id:entry.id}),{code:'forbidden'});
+});
 assert.equal(output.data.format,'docx');
 assert.equal(output.data.bytes,readFileSync(output.data.path).length);
 await assert.rejects(stale('text.tasks',{text:'stale'}),{code:'closed'});

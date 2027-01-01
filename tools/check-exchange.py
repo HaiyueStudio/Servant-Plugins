@@ -91,7 +91,17 @@ def chart(scope,title,slug,expected,size):
         score=db.execute("SELECT before,after,control,held,fit_n,held_n FROM driver_trials t JOIN driver_evidence e ON e.trial=t.id WHERE actor=? AND driver=? ORDER BY t.id DESC LIMIT 1 OFFSET 1",(scope,'adapter.'+slug)).fetchone()
     assert score[4:]==size
     ticket=code(cmd(scope,'实战图 '+title))
-    data=read(consume(ticket,scope),title,LineChart)
+    saved=consume(ticket,scope)
+    data=read(saved,title,LineChart)
+    with connect(root,['office.recent','office.locate'],scope) as api:
+        row=invoke(api,'office.recent',format='xlsx')['items'][0]
+        assert row['id']==saved.stem[-10:] and row['bytes']==saved.stat().st_size
+        check=invoke(api,'office.locate',id=row['id'])
+        assert artifact(root,check,scope)==saved
+        assert check['sha256'].lower()==hashlib.sha256(saved.read_bytes()).hexdigest()
+    with connect(root,['office.recent'],other) as api:
+        assert row not in invoke(api,'office.recent',format='xlsx')['items']
+    print('PASS',title,'recent chart in correct scope with matching digest and path',flush=True)
     consume(ticket,scope,True)
     assert len(data)==expected+1
     for (label,pace),(idx,won,n,observed,applied) in zip(data[1:],rows):

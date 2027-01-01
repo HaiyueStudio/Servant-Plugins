@@ -134,6 +134,7 @@ internal static partial class App {
         f.ClientSize=new Size(940,594);
         f.KeyPreview=true;
         f.MinimizeBox=true;
+        ResultsButton(f,400);
         ButtonAt(f,"检索与汇总",561,12,168).Click+=(o,e)=>{
             using(var dialog=ReadingForm(PickReading,ConfirmReading))dialog.ShowDialog(f);
         };
@@ -216,14 +217,12 @@ internal static partial class App {
         save.Click+=(o,e)=>{
             try{
                 string path=WriteDraft(prepare(),"desktop");
-                saved=true;status.Text=path;status.SelectAll();status.Focus();
+                saved=true;status.Text=HistoryWarning+path;status.SelectAll();status.Focus();
             }catch(Exception ex){status.Text=ex.Message;}
         };
         folder.Click+=(o,e)=>{
             try{
-                var dir=Path.Combine(Home,"output",ScopeKey("desktop"));
-                Directory.CreateDirectory(dir);
-                Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"\""+dir+"\"");
+                RevealLocal(OutputFolder("desktop",true),false);
             }catch(Exception ex){status.Text=ex.Message;}
         };
         f.KeyDown+=(o,e)=>{if(e.Control&&e.KeyCode==Keys.S){e.SuppressKeyPress=true;save.PerformClick();}};

@@ -40,6 +40,8 @@ fn main() {
             .arg(format!("/lib:{}",base.join("WPF").display()))
             .arg(format!("/out:{}",file.display()))
             .arg("apps\\Common.cs")
+            .arg("apps\\Recent.cs")
+            .arg("apps\\RecentForm.cs")
             .arg(format!("apps\\{name}.cs"))
             .args(extra)
             .status().expect("Windows .NET Framework compiler");
