@@ -31,9 +31,12 @@
     "wizard": "node tools/forge.mjs",
     "check:forge": "node tools/forge.mjs --verify",
     "check:p05": "pwsh -NoProfile -File tools/check-p05.ps1",
-    "release:plugins": "python tools/release.py"
+    "release:plugins": "python tools/release.py",
+    "check:p06": "pwsh -NoProfile -File tools/check-p06.ps1",
+    "workbench": "pwsh -NoProfile -STA -File tools/workbench.ps1"
   },
   "devDependencies": {
-    "lerna": "10.1.3"
+    "lerna": "10.1.3",
+    "typescript": "5.9.3"
   }
 }

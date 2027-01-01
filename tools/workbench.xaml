@@ -1,0 +1,86 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Servant · 插件开发工作台" Width="1120" Height="754" MinWidth="1050" MinHeight="700"
+    FontFamily="Microsoft YaHei UI" FontSize="14" Background="#F4F6FA" Foreground="#1C3246" UseLayoutRounding="True" WindowStartupLocation="CenterScreen">
+<Window.Resources>
+ <Style TargetType="Button">
+  <Setter Property="Background" Value="#E4EAF2"/><Setter Property="Foreground" Value="#203D58"/>
+  <Setter Property="Padding" Value="17,10"/><Setter Property="Margin" Value="8,0,0,0"/><Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border Name="Box" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".8"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value=".4"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="ListBoxItem">
+  <Setter Property="Padding" Value="14,11"/><Setter Property="Margin" Value="0,2"/><Setter Property="Foreground" Value="#BAD0DE"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+   <Border Name="Row" Padding="{TemplateBinding Padding}" CornerRadius="7" Background="Transparent"><ContentPresenter/></Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#29445C"/></Trigger>
+    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#165759"/><Setter Property="Foreground" Value="#ABF6DA"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="Border" x:Key="card"><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="22,18"/><Setter Property="Background" Value="White"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="#E3E9EF"/></Style>
+ <Style TargetType="TextBlock" x:Key="muted"><Setter Property="Foreground" Value="#647A90"/><Setter Property="FontSize" Value="13"/></Style>
+ <Style TargetType="TextBlock" x:Key="title"><Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+</Window.Resources>
+<Grid Background="#F4F6FA">
+ <Grid.ColumnDefinitions><ColumnDefinition Width="244"/><ColumnDefinition/></Grid.ColumnDefinitions>
+ <Grid Background="#122839">
+  <Grid.RowDefinitions><RowDefinition Height="108"/><RowDefinition Height="42"/><RowDefinition/><RowDefinition Height="83"/></Grid.RowDefinitions>
+  <StackPanel Margin="24,25,12,0">
+    <StackPanel Orientation="Horizontal">
+      <Path Fill="#64E3BC" Data="M0 10L12 3L24 10L12 17Z M0 15L12 22L24 15L24 20L12 27L0 20Z" Margin="0,0,11,0"/>
+      <TextBlock Foreground="White" FontSize="21" FontWeight="Bold" Text="Servant" FontFamily="Segoe UI"/>
+    </StackPanel>
+    <TextBlock Foreground="#9FB6C7" Margin="0,11,0,0" Text="插件开发工作台"/>
+  </StackPanel>
+  <TextBlock Grid.Row="1" Name="Count" Text="游戏项目" Foreground="#88A5BC" FontSize="12" Margin="25,12,0,0"/>
+  <ListBox Name="Projects" Grid.Row="2" Background="Transparent" BorderThickness="0" Margin="11,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+  <Button Grid.Row="3" Name="Scan" Content="重新扫描 Games" Margin="19,18,19,24" Background="#223F54" Foreground="White"/>
+ </Grid>
+ <Grid Grid.Column="1" Margin="28,24,28,21">
+  <Grid.RowDefinitions><RowDefinition Height="88"/><RowDefinition Height="111"/><RowDefinition Height="251"/><RowDefinition Height="*"/><RowDefinition Height="30"/></Grid.RowDefinitions>
+  <StackPanel><TextBlock Name="Heading" FontSize="27" FontWeight="Bold"/><TextBlock Name="Subtitle" Style="{StaticResource muted}" Margin="1,7,0,0"/></StackPanel>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,9,0,0">
+   <Button Name="Reveal" Content="源码目录"/><Button Name="Build" Content="编译测试"/><Button Name="Play" Content="双人试玩" Background="#087F70" Foreground="White"/>
+  </StackPanel>
+  <Border Grid.Row="1" Style="{StaticResource card}" Margin="0,0,0,14">
+   <UniformGrid Columns="3">
+    <StackPanel><TextBlock Style="{StaticResource muted}" Text="源码分析"/><TextBlock Name="Source" Margin="0,8,0,0" Style="{StaticResource title}"/></StackPanel>
+    <StackPanel><TextBlock Style="{StaticResource muted}" Text="运行时"/><TextBlock Name="Runtime" Margin="0,8,0,0" Style="{StaticResource title}"/></StackPanel>
+    <StackPanel><TextBlock Style="{StaticResource muted}" Text="最近验收"/><TextBlock Name="Result" Margin="0,8,0,0" Foreground="#087F70" Style="{StaticResource title}"/></StackPanel>
+   </UniformGrid>
+  </Border>
+  <Grid Grid.Row="2" Margin="0,0,0,14">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource card}">
+    <StackPanel><TextBlock Style="{StaticResource title}" Text="生成与修复"/><TextBlock Name="Revision" Style="{StaticResource muted}" Margin="0,7,0,16"/>
+       <StackPanel Name="Stages"/>
+    </StackPanel>
+   </Border>
+   <Border Grid.Column="2" Style="{StaticResource card}">
+    <StackPanel>
+     <TextBlock Text="策略收益" Style="{StaticResource title}"/>
+     <TextBlock Name="Legend" Style="{StaticResource muted}" Margin="0,7,0,12"/>
+     <StackPanel Name="Chart"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <Border Grid.Row="3" Style="{StaticResource card}" Background="#192F41" BorderThickness="0">
+   <DockPanel><DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+     <TextBlock Text="任务输出" Foreground="#EFF8FF" Style="{StaticResource title}"/>
+     <TextBlock Name="State" Foreground="#7DE9C8" HorizontalAlignment="Right"/>
+    </DockPanel>
+    <TextBox Name="Log" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" Foreground="#CBDDEB" IsReadOnly="True" FontFamily="Consolas, Microsoft YaHei UI" FontSize="14"/>
+   </DockPanel>
+  </Border>
+  <TextBlock Grid.Row="4" Name="Footer" VerticalAlignment="Bottom" Style="{StaticResource muted}"/>
+ </Grid>
+</Grid>
+</Window>

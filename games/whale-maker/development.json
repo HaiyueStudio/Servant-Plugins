@@ -1,0 +1,59 @@
+{
+  "source": "ef2a2e46f4d588f3d4e869623b89acc64d5308be0e2086a419f804281e0dddd8",
+  "revisions": [
+    {
+      "attempt": 1,
+      "sha": "239bdb6f1a152ccc514b5c2cb2f7ae94bb6e66201acc93372eb68f53ff49d870",
+      "hold": 20,
+      "cause": "SHORT_LANDING",
+      "margin": -0.79,
+      "before": 1,
+      "after": 20
+    },
+    {
+      "attempt": 2,
+      "sha": "6cc02de6b331cb57053970f9d5a6823e80ebc0ab0b4aeefbc83e6aac960334ca",
+      "result": "test result: ok. 3 passed",
+      "observed": {
+        "ticks": 1500,
+        "phase": "playing",
+        "arrivals": 0,
+        "positions": [
+          [
+            48.1,
+            19.2
+          ],
+          [
+            48.1,
+            19.2
+          ]
+        ]
+      },
+      "cause": "FLAG_BLOCKED",
+      "fix": {
+        "lead": 2.14,
+        "ticks": 47
+      }
+    },
+    {
+      "attempt": 3,
+      "sha": "960acfedaeec554bb5c4fdd057bd38073f1fb0fde0b249605eb48b7afb6c1d59",
+      "result": "test result: ok. 3 passed",
+      "observed": {
+        "ticks": 1004,
+        "phase": "won",
+        "arrivals": 2,
+        "positions": [
+          [
+            48.535416666667196,
+            16.075
+          ],
+          [
+            48.52708333333386,
+            16.075
+          ]
+        ]
+      }
+    }
+  ]
+}

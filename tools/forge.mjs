@@ -1,4 +1,6 @@
-import {readFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync,renameSync,unlinkSync,closeSync,openSync,readdirSync} from 'node:fs';
+import {analyze,course} from './forge/analyze.mjs';
+import {model,certify} from './forge/synthesis.mjs';
+import {lstatSync,copyFileSync,readFileSync,writeFileSync,existsSync,mkdirSync,mkdtempSync,renameSync,unlinkSync,closeSync,openSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -12,6 +14,12 @@ const read=f=>readFileSync(f,'utf8').replace(/\r\n/g,'\n');
 const encode=x=>JSON.stringify(x,null,2)+'\n';
 const template=(name,{id,title})=>read('tools/forge/'+name+'.in').replaceAll('@@ID@@',id).replaceAll('@@TITLE@@',title);
 function files(m){
+    if(m.contract==='coop-runner/v1'){
+        const result={'src/model.rs':model(m)};
+        for(const f of ['package.json','Cargo.toml','Cargo.lock'])result[f]=template(f,m);
+        for(const f of ['main.rs','policy.rs'])result['src/'+f]=template('runner/'+f,m);
+        return result;
+    }
     const result={'src/model.rs':rust(m)};
     for(const f of ['package.json','Cargo.toml','Cargo.lock','src/main.rs','src/policy.rs'])result[f]=template(f.split('/').pop(),m);
     return result;
@@ -26,14 +34,21 @@ function verify(id,live){
         // Version upgrades may change package metadata, never silently rewrite the policy.
         if(file.startsWith('src/'))assert.equal(actual,s,'Generated source drift: '+file);
     }
-    console.log('PASS',id,m.states.length,'states',m.goal.filter(Boolean).length,'exits',sha(encode(m)));
+    console.log('PASS',id,m.contract,sha(encode(m)));
 }
-function list(){
-    return JSON.parse(source(games,'manifest.json')).entries.filter(g=>slug(g.id)&&g.entry===g.id+'/main.ts').map(g=>{
+function list(filter){
+    return JSON.parse(source(games,'manifest.json')).entries.filter(g=>slug(g.id)&&(!filter||filter===g.id)&&g.entry===g.id+'/main.ts').map(g=>{
         const title=g.title.split('·')[0].trim();
         const installed=existsSync('games/'+g.id);
         try{inspect(games,g.id);return {id:g.id,title,installed,ready:true};}
-        catch(e){return {id:g.id,title,installed,ready:false,reason:e.code==='ENOENT'?'缺少独立规则':e.message};}
+        catch(e){
+            try{
+                const a=analyze(games,g.id);
+                return {id:g.id,title:title.split('/')[0].trim(),installed,ready:a.kind==='coop-runner',analysis:a,reason:a.kind==='coop-runner'?undefined:'需要适配规则 · '+a.kind};
+            }catch(error){
+                return {id:g.id,title,installed,ready:false,reason:error.message.slice(0,140)};
+            }
+        }
     });
 }
 function run(cwd,cmd,...args){
@@ -72,10 +87,16 @@ async function generate(id,exampleTitle){
         assert(!existsSync(dir),'Game workspace already exists');
         let m;
         if(exampleTitle===undefined){
-            const g=list().find(g=>g.id===id);
+            const g=list(id)[0];
             assert(g?.ready,g?.reason||'Game contract unavailable');
-            m=await compile(inspect(games,id),id,g.title);
-            report.states=m.states.length;report.goals=m.goal.filter(Boolean).length;report.source=m.rules;
+            if(g.analysis){
+                report.analysis=g.analysis;
+                m=course(g.analysis,g.title);
+                report.source=m.digest;
+            }else{
+                m=await compile(inspect(games,id),id,g.title);
+                report.states=m.states.length;report.goals=m.goal.filter(Boolean).length;report.source=m.rules;
+            }
         }else report.example='tide-rescue';
         stage('generate');
         const stageDir=mkdtempSync(resolve('target/forge-'));
@@ -83,7 +104,10 @@ async function generate(id,exampleTitle){
         if(m)writeFileSync(join(stageDir,'origin.json'),encode(m));
         for(const [path,s] of Object.entries(m?files(m):example(id,exampleTitle)))writeFileSync(join(stageDir,path),s);
         stage('compile');
-        report.tests=run(stageDir,'cargo','test','--locked','--release','--target-dir','target').match(/test result: ok. \d+ passed/)?.[0];
+        if(m?.contract==='coop-runner/v1'){
+            report.tests=certify(stageDir,m,report,stage);
+            writeFileSync(join(stageDir,'origin.json'),encode(m));
+        }else report.tests=run(stageDir,'cargo','test','--locked','--release','--target-dir','target').match(/test result: ok. \d+ passed/)?.[0];
         assert(report.tests);
         stage('package');
         run(stageDir,'pwsh','-NoProfile','-File',resolve('tools/pack.ps1'),'-OutputDir',join(stageDir,'target/out'));
@@ -93,7 +117,7 @@ async function generate(id,exampleTitle){
         const input=join(stageDir,'target/test.json');
         writeFileSync(input,encode({op:'train',api:1,budget:2048,current:null}));
         const [trained]=JSON.parse(run(stageDir,exe,'--standalone','--input',input));
-        assert(trained.length===(m?m.states.length:3) && trained.some(x=>x>0));
+        assert(trained.length===(m?.states?.length??3) && trained.some(x=>x>0));
         stage('register');
         const lockfile=read('package-lock.json');
         const updated=JSON.parse(lockfile);
@@ -101,14 +125,32 @@ async function generate(id,exampleTitle){
         assert(!updated.packages[dir]&&!updated.packages['node_modules/'+name]&&!existsSync(dir));
         updated.packages[dir]={name,version,license};
         updated.packages['node_modules/'+name]={resolved:dir,link:true};
-        renameSync(stageDir,dir);
+        // A recently executed MSVC image can remain locked. Never promote a build tree.
+        const clean=mkdtempSync(resolve('target/ready-'));
+        mkdirSync(join(clean,'src'));
+        mkdirSync(join(clean,'target/out'),{recursive:true});
+        for(const file of ['Cargo.toml','Cargo.lock','package.json',...(m?['origin.json']:[]),
+             ...readdirSync(join(stageDir,'src')).map(f=>'src/'+f),
+             ...readdirSync(join(stageDir,'target/out')).map(f=>'target/out/'+f)]){
+            copyFileSync(join(stageDir,file),join(clean,file));
+        }
+        for(let i=0;;i++){
+            try{renameSync(clean,dir);break;}
+            catch(e){
+                if(!['EPERM','EBUSY','EACCES'].includes(e.code)||i===5||existsSync(dir))throw e;
+                await new Promise(r=>setTimeout(r,100*(i+1)));
+            }
+        }
         try{
             writeFileSync('package-lock.json',encode(updated));
             run(root,process.execPath,'tools/validate.mjs');
-            if(m)verify(id,m);
+            if(m){
+                verify(id,m);
+                if(report.revisions)writeFileSync(dir+'/development.json',encode({source:report.source,revisions:report.revisions}));
+            }
         }catch(e){
             writeFileSync('package-lock.json',lockfile);
-            renameSync(dir,stageDir);
+            renameSync(dir,clean);
             throw e;
         }
         report.artifacts=readdirSync(dir+'/target/out');
@@ -119,7 +161,7 @@ async function generate(id,exampleTitle){
 async function wizard(){
     const entries=existsSync(join(games,'manifest.json')) ? list().filter(g=>!g.installed):[];
     const supported=entries.filter(g=>g.ready);
-    console.table(entries.map(g=>({game:g.id,name:g.title,status:g.ready?'可生成 · 投影解谜':g.reason})));
+    console.table(entries.map(g=>({game:g.id,name:g.title,status:g.ready?'可生成 · '+(g.analysis?.kind||'投影解谜'):g.reason})));
     console.log('输入 new 从 SDK 示例创建可编辑的独立驱动，或选择已审核规则自动生成。');
     if(!process.stdin.isTTY)return;
     const rl=createInterface({input:process.stdin,output:process.stdout});
@@ -134,21 +176,29 @@ async function wizard(){
         }
         const g=supported.find(g=>g.id===id);
         assert(g,'未识别受支持的规则');
-        const model=await compile(inspect(games,id),id,g.title);
-        console.log(g.title,model.states.length,'个状态，权限 game.window / presentation.suggest，输出 games/'+id);
+        const model=g.analysis?course(g.analysis,g.title):await compile(inspect(games,id),id,g.title);
+        console.log(g.title,model.contract,'权限 game.window / presentation.suggest，输出 games/'+id);
         if((await rl.question('生成并编译测试？[y/N] ')).toLowerCase()==='y')await generate(id);
     }finally{rl.close();}
 }
 const [mode,id]=process.argv.slice(2);
 if(mode==='--game')await generate(id);
 else if(mode==='--new')await generate(id,process.argv[4]||'');
+else if(mode==='--inspect'){
+    assert(slug(id));console.log(encode(analyze(games,id)));
+}
+else if(mode==='--scan')console.log(encode(list().filter(g=>!g.installed||g.ready)));
 else if(mode==='--list')console.log(encode(list().filter(g=>!g.installed)));
 else if(mode==='--verify'){
     const generated=readdirSync('games').filter(s=>slug(s)&&existsSync('games/'+s+'/origin.json'));
     assert(generated.length);
     for(const s of generated){
-        const g=id?list().find(g=>g.id===s):null;
+        const g=id?list(s)[0]:null;
         if(id)assert(g?.ready);
-        verify(s,id?await compile(inspect(games,s),s,g.title):null);
+        if(g?.analysis){
+            const live=course(g.analysis,g.title);
+            const m=JSON.parse(read('games/'+s+'/origin.json'));
+            verify(s,{...live,hold:m.hold,...(m.flag?{flag:m.flag}:{})});
+        }else verify(s,id?await compile(inspect(games,s),s,g.title):null);
     }
 }else{assert(!mode);await wizard();}

@@ -50,6 +50,7 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--publish',action='store_true')
     ap.add_argument('--notes',required=True)
+    ap.add_argument('--driver',help='Release one driver using existing signed cache')
     ap.add_argument('--catalog-version',help='Version for an independent catalog release, defaults to play version')
     args=ap.parse_args()
     head=git('rev-parse','HEAD')
@@ -57,7 +58,14 @@ def main():
     guard(head)
     os.environ['NX_DAEMON']='false'
     run('node','tools/forge.mjs','--verify','--live')
-    for script in ('test','pack:plugins','check:build','check:games','check:p05'):
+    if args.driver:
+        if not re.fullmatch('[a-z][a-z0-9-]{0,47}',args.driver):
+            raise ValueError('Invalid driver')
+        run('pwsh','-NoProfile','-File','tools/build-driver.ps1','-Id',args.driver,'-Release')
+    else:
+        for script in ('test','pack:plugins','check:build'):
+            run('npm.cmd','run',script)
+    for script in ('check:games','check:p05','check:p06'):
         run('npm.cmd','run',script)
     ci(head)
     guard(head)
@@ -68,6 +76,6 @@ def main():
     if args.publish:
         run(sys.executable,'-u','tools/publish.py',tag,str(sequence+1),'--commit',head,'--notes',args.notes,'--publish')
         if latest()!=(sequence+1,tag): raise RuntimeError('Published signature mismatch')
-        run('pwsh','-NoProfile','-File','tools/check-p05.ps1','-Online','-Tag',tag)
+        run('pwsh','-NoProfile','-File','tools/check-p06.ps1','-Online','-Tag',tag)
 
 if __name__=='__main__': main()

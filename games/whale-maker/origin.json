@@ -1,0 +1,57 @@
+{
+  "id": "whale-maker",
+  "title": "鲸屿制造",
+  "contract": "coop-runner/v1",
+  "digest": "ef2a2e46f4d588f3d4e869623b89acc64d5308be0e2086a419f804281e0dddd8",
+  "step": {
+    "name": "stepCoop",
+    "file": "rules/model.ts",
+    "params": [
+      "s",
+      "inputs",
+      "dt"
+    ],
+    "hz": 120
+  },
+  "physics": {
+    "hz": 120,
+    "speed": 5.5,
+    "accel": 30,
+    "jump": 13.5,
+    "rise": 20,
+    "cut": 65,
+    "fall": 30
+  },
+  "players": [
+    {
+      "left": "KeyA",
+      "right": "KeyD",
+      "jump": "Space"
+    },
+    {
+      "left": "ArrowLeft",
+      "right": "ArrowRight",
+      "jump": "Enter"
+    }
+  ],
+  "gaps": [
+    [
+      11,
+      3
+    ],
+    [
+      24,
+      4
+    ],
+    [
+      37,
+      5
+    ]
+  ],
+  "goal": 49,
+  "hold": 20,
+  "flag": {
+    "lead": 2.14,
+    "ticks": 47
+  }
+}

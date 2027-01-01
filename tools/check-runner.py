@@ -1,0 +1,82 @@
+"""Play through the installed, isolated extension. Only P1 receives test input."""
+import ctypes as win
+import json,os,re,sqlite3,subprocess,sys,time
+from pathlib import Path
+from play_session import Session
+
+exe=Path(sys.argv[1])
+out=Path(sys.argv[2])
+out.mkdir(parents=True,exist_ok=True)
+actor='whale/fixture'
+def request(cmd):
+    s=Session(actor,exe)
+    try:
+        message=s.call(cmd+' 鲸屿制造')['notice']
+        print(message,flush=True)
+        return message
+    finally:s.close()
+
+def launch(scope,trained):
+    s=Session(scope,exe)
+    s.call('陪我玩鲸屿制造')
+    msg=s.wait('已载入训练策略' if trained else '基础策略')
+    print(scope,msg,flush=True)
+    assert '触旗 47 帧' in msg
+    return s,[int(x) for x in re.search(r'跳跃 (\d+) / (\d+) / (\d+) 帧',msg).groups()]
+
+def play(s):
+    user=win.windll.user32
+    user.FindWindowW.restype=win.c_void_p
+    hwnd=win.c_void_p(user.FindWindowW('Servant-whale-maker',None))
+    pid=win.c_ulong()
+    user.GetWindowThreadProcessId(hwnd,win.byref(pid))
+    assert hwnd.value and pid.value
+    parent=subprocess.check_output(['pwsh','-NoProfile','-Command',
+        '(Get-CimInstance Win32_Process -Filter "ProcessId='+str(pid.value)+'").ParentProcessId'])
+    assert int(parent)==s.child.pid
+    def send(vk,down):
+        owner=win.c_ulong()
+        user.GetWindowThreadProcessId(hwnd,win.byref(owner))
+        assert owner.value==pid.value and s.child.poll() is None
+        assert user.PostMessageW(hwnd,0x100 if down else 0x101,vk,0)
+    # P1 only. The installed driver runs P2 and computes both collisions.
+    send(68,True)
+    start=time.monotonic()
+    events=[(t+j*.83,j==0) for t in (1.36,3.72,6.08,8.06) for j in range(2)]
+    while time.monotonic()-start<14:
+        elapsed=time.monotonic()-start
+        while events and events[0][0]<=elapsed:
+            send(32,events.pop(0)[1])
+        msg=s.call().get('notice') or ''
+        if '落水' in msg:raise RuntimeError(msg)
+        if '双人抵达' in msg:
+            assert not any(down for _,down in events) and '跳跃 4 次' in msg,(events,msg)
+            send(32,False)
+            send(68,False)
+            print('PASS native co-op',msg,flush=True)
+            return
+        time.sleep(.02)
+    raise RuntimeError('co-op timed out')
+s,baseline=launch(actor,False)
+s.close()
+assert '已采用' in request('训练游戏')
+assert '已回退' in request('回退训练')
+s,restored=launch(actor,False)
+s.close()
+assert restored==baseline
+assert request('自迭代游戏').count('已采用')>=2
+assert '保留原策略' in request('自迭代游戏')
+for scope in ['maple/fixture','whale/other']:
+    s,untouched=launch(scope,False)
+    s.close()
+    assert untouched==baseline
+s,trained=launch(actor,True)
+try:
+    assert trained!=baseline
+    db=sqlite3.connect(Path(os.environ['LOCALAPPDATA'])/'HaiyuePet/adapters/skills.sqlite3')
+    rows=db.execute("SELECT before,after,control,held,status FROM driver_trials WHERE actor=? AND driver=? ORDER BY id",(actor,'adapter.whale-maker')).fetchall()
+    assert rows[0][-1]=='reverted' and rows[1][-1]=='rollback' and rows[-1][-1]=='rejected'
+    assert all(a<b and c<d for a,b,c,d,status in rows if status=='accepted')
+    (out/'policy.json').write_text(json.dumps(dict(baseline=baseline,trained=trained,trials=rows),indent=2))
+    play(s)
+finally:s.close()

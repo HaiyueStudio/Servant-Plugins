@@ -22,6 +22,8 @@ jobs:
           node-version: 24
       - name: Validate SDK, manifests, game contracts and generated sources
         run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
           node --test tools/*.test.mjs
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           Push-Location packages/plugin-sdk

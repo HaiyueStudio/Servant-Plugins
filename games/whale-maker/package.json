@@ -1,0 +1,20 @@
+{
+  "name": "@servant/game-whale-maker",
+  "version": "1.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "servant": {
+    "api": 1,
+    "kind": "game",
+    "id": "game.whale-maker",
+    "title": "鲸屿制造",
+    "runtime": "driver",
+    "driver": "adapter.whale-maker",
+    "entry": "provider/plugin.json"
+  },
+  "scripts": {
+    "validate": "node ../../tools/validate.mjs .",
+    "build": "node ../../tools/validate.mjs . && pwsh -NoProfile -File ../../tools/pack.ps1",
+    "test": "node ../../tools/validate.mjs . && cargo test --locked --release"
+  }
+}
