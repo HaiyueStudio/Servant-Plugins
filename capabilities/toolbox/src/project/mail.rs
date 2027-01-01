@@ -150,7 +150,13 @@ impl Grant {
         format!("servant.message.v2/{}/{inbound}/{id}", self.id)
     }
 
-    fn read(&self, db: &Connection, inbound: bool, id: i64, take: bool) -> Result<String> {
+    pub(super) fn read(
+        &self,
+        db: &Connection,
+        inbound: bool,
+        id: i64,
+        take: bool,
+    ) -> Result<String> {
         self.check(inbound)?;
         let (value,version):(rusqlite::types::Value,i64)=db.query_row(
             "SELECT m.body,coalesce(d.version,1) FROM messages m LEFT JOIN mail_delivery d ON d.message=m.id

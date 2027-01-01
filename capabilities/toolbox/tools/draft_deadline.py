@@ -29,6 +29,8 @@ def run():
             assert "synthetic" in pet.command("项目消息 "+project,actor)["notice"]
             review=pet.command(f"回复项目 {project} | #{target} | synthetic-expiry",actor)["notice"]
             confirm,=re.findall(r"/tools (确认发件 reply-expiry \| [A-F0-9]{12})\n取消用",review)
+            copy=pet.command(f"来信文档 {project} | #{target}",actor)["notice"]
+            save,=re.findall(r"/tools (保存来信 reply-expiry \| [A-F0-9]{12})\n取消用",copy)
             start=time.monotonic()
             assert peer.tool("servant_next")["message"] is None
             while time.monotonic()-start < 121:
@@ -36,9 +38,11 @@ def run():
                 assert pet.command("",actor)=={}
             result=pet.command(confirm,actor)["notice"]
             assert "没有有效草稿" in result
+            assert "请先在当前会话预览来信" in pet.command(save,actor)["notice"]
+            assert not list(Path(temp).rglob("*.docx"))
             assert peer.tool("servant_next")["message"] is None
             assert peer.tool("servant_status",id=target)["state"]=="taken"
-            print(f"PASS live draft expired after {time.monotonic()-start:.1f}s of polls, no delivery, no implicit ack")
+            print(f"PASS live reply and mail export both expired after {time.monotonic()-start:.1f}s of polls, no delivery, no implicit ack")
 
 if __name__=="__main__":
     run()

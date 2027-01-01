@@ -50,7 +50,7 @@ def verify(file, expected, captions):
                 assert abs(shape.width/shape.height-bitmap.width/bitmap.height)<.001
 
 
-def verify_schema(root,output):
+def verify_schema(root,output,mode='guides'):
     package=Path(os.environ.get('SERVANT_OPENXML_PACKAGE') or BASE/'target/qa/openxml-2.20.0.nupkg')
     if not package.exists():
         if '--require-schema' in sys.argv:
@@ -65,7 +65,7 @@ def verify_schema(root,output):
     subprocess.run([framework/'csc.exe','/nologo','/codepage:65001','/platform:x64',
                     '/r:'+str(framework/'WPF/WindowsBase.dll'),'/r:'+str(sdk),'/out:'+str(exe),
                     BASE/'tools/SchemaFixture.cs'],check=True,timeout=15)
-    subprocess.run([exe,output,'guides'],check=True,timeout=22)
+    subprocess.run([exe,output,mode],check=True,timeout=22)
 
 
 def run(root):

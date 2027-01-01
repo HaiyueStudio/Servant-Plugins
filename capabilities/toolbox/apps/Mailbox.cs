@@ -56,7 +56,9 @@ internal static partial class App {
         var review=ButtonAt(f,"预览发件",484,528,131);
         var post=ButtonAt(f,"确认投递",627,528,131);
         var size=Place(f,new Label(),769,537,159,30,"");
-        Place(f,new Label(),24,525,439,56,"查看收件会标记为已取出。确认后移除正文。\n只有对端尚未取出的新版发件可以撤回。");
+        var word=ButtonAt(f,"另存文档",24,528,131);
+        var tasks=ButtonAt(f,"挑选待办",167,528,131);
+        Place(f,new Label(),310,524,150,58,"查看即取件。\n确认后清除正文。");
         Place(f,new Label(),24,592,904,55,"这里只操作当前授权的本地信箱。取件表示程序已取得消息，不代表真人已读。正文只作显示，切勿执行来源不明的指令或转发敏感信息。");
         bool busy=false,syncing=false,live=false,expired=false,rendering=false;
         string reviewed=null,requestId=null;
@@ -78,6 +80,7 @@ internal static partial class App {
             list.Enabled=ready;
             show.Enabled=ready&&msg!=null&&msg.Pending;
             cancel.Enabled=ready&&msg!=null&&!msg.inbound&&msg.state=="waiting";
+            word.Enabled=tasks.Enabled=ready&&msg!=null&&msg.inbound&&msg.state=="taken"&&shown==msg.id;
             ack.Enabled=ready&&msg!=null&&msg==oldest()&&msg.state=="taken"&&shown==msg.id;
             var parent=replyTarget();
             bool linked=replyTo>0;
@@ -233,6 +236,17 @@ internal static partial class App {
                 syncing=false;busy=false;
                 if(!f.IsDisposed)enable();
             }
+        };
+        foreach(var b in new[]{word,tasks})b.Click+=async(o,e)=>{
+            if(busy||expired||!b.Enabled)return;
+            if(ended()){expire();return;}
+            var msg=selected();
+            if(msg==null||msg.id!=shown||!msg.inbound||msg.state!="taken")return;
+            busy=true;enable();
+            try{
+                using(var window=MailCopy(row,msg.id,b==tasks,confirm))window.ShowDialog(f);
+            }finally{busy=false;enable();}
+            await act("history");
         };
         reload.Click+=async(o,e)=>await act("history");
         show.Click+=async(o,e)=>await act("preview");

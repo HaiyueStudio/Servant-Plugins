@@ -24,7 +24,9 @@ internal static class SchemaFixture {
         }
         foreach(var error in failures.Take(12))Console.Error.WriteLine(error);
         bool guides=args.Length==2&&args[1]=="guides";
-        if(failures.Count!=0||documents<3||(!guides&&spreadsheets<8))return 1;
+        bool mail=args.Length==2&&args[1]=="mail";
+        int minimum=guides?0:mail?3:8;
+        if(failures.Count!=0||documents<3||spreadsheets<minimum)return 1;
         Console.WriteLine("PASS Open XML SDK schemas ({0} XLSX, {1} DOCX)",spreadsheets,documents);
         return 0;
     }

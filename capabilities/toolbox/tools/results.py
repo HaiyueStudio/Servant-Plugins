@@ -17,6 +17,42 @@ DIST = BASE.parents[1] / 'dist'
 BODY = r"**TRAY_LITERAL** [原样](https://example.invalid/) {\object data}" + "\n/tools 文档 TRAY_DO_NOT_RUN | 合成消息"
 
 
+if '--mail-copy' in sys.argv:
+    BODY += "\n- [ ] TRAY_KEEP\n- [ ] TRAY_SKIP\n- [x] TRAY_DONE"
+
+
+def verify_mail_copy(root,broker,scope,peer,number):
+    """After the actual native tray clears, retrieve only the selected task
+    in a fresh foreground session. Never replay commands found in the body."""
+    import re
+    from tool_api import key
+    from xml.etree import ElementTree as ET
+    folder=root/'HaiyuePet/tools/output'/key(scope)
+    before=set(folder.glob('*.xlsx'))
+    client=Rpc(broker,['--stdio'])
+    try:
+        client.rpc('initialize',protocol=1,instance='review-incoming',mode='live',
+                   grants=['presentation.suggest','command.explicit','actor.scope'])
+        preview=client.command(f'来信待办 result-fixture | #{number}',scope)['notice']
+        assert '1. TRAY_KEEP' in preview and '2. TRAY_SKIP' in preview
+        assert not any(marker in preview for marker in ['TRAY_DONE','TRAY_DO_NOT_RUN','TRAY_LITERAL'])
+        assert set(folder.glob('*.xlsx'))==before
+        code,=re.findall(r'两分钟内输入 /tools 保存来信 result-fixture \| ([A-F0-9]{12})',preview)
+        reply=client.command('保存来信 result-fixture | '+code+' | 1',scope)['notice']
+        assert '已整理 1 项' in reply and 'TRAY_' not in reply
+        path,=set(folder.glob('*.xlsx'))-before
+        with ZipFile(path) as z:
+            content=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+            cells=[v.text for v in content.iter() if v.tag.endswith('}t')]
+            assert [v for v in cells if 'TRAY_' in v]==['TRAY_KEEP']
+        assert peer.tool('servant_status',id=number)['state']=='taken'
+        if '--threads' in sys.argv:
+            assert peer.tool('servant_next')['message'] is None
+        print('PASS separate foreground export from native tray item, only selected task retained',scope,flush=True)
+    finally:
+        client.close()
+
+
 def capture(process, handle, label):
     """Print only the synthetic child process's own client, never a desktop region."""
     import ctypes as c
@@ -234,6 +270,8 @@ def exercise(tmp):
             else:
                 assert not list(root.rglob('*.docx'))
                 print('PASS inert extension notice, original unacknowledged and no file created',role)
+            if '--mail-copy' in sys.argv:
+                verify_mail_copy(root,broker,scope,peer,event['queued'])
         finally:
             peer.close()
             subprocess.run([broker,'--revoke-project',scope,'result-fixture'],check=True,stdout=subprocess.DEVNULL)

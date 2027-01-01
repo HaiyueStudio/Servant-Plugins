@@ -2,6 +2,7 @@
 mod activity;
 use activity::Event;
 pub mod approval;
+pub(crate) mod copy;
 mod draft;
 pub mod inbox;
 mod mail;
@@ -134,6 +135,7 @@ fn remote(db: &Connection, digest: &str) -> Result<Grant> {
 #[derive(Default)]
 pub struct Watch {
     draft: Option<draft::Draft>,
+    copying: Option<copy::Review>,
     current: std::collections::VecDeque<Subscription>,
 }
 struct Subscription {
@@ -146,6 +148,9 @@ struct Subscription {
 impl Watch {
     pub fn bind(&mut self, scope: &str) {
         self.expire_review(scope);
+        if self.copying.as_ref().is_some_and(|r| !r.current(scope)) {
+            self.copying = None;
+        }
         if self.current.front().is_some_and(|item| item.scope != scope) {
             self.current.clear();
         }
@@ -153,6 +158,9 @@ impl Watch {
     pub fn command(&mut self, scope: &str, text: &str) -> Result<Value> {
         self.bind(scope);
         let (op, tail) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        if matches!(op, "来信文档" | "来信待办" | "保存来信" | "取消另存") {
+            return self.copy_command(scope, op, tail);
+        }
         if matches!(op, "拟发项目" | "回复项目" | "确认发件" | "放弃草稿") {
             return self.compose(scope, op, tail);
         }

@@ -80,10 +80,9 @@ fn checklist(scope: &str, arg: &str) -> Result<Reply> {
     let (title, body) = arg
         .split_once(['|', '｜'])
         .context("请使用 待办表 标题 | Markdown 任务列表")?;
-    let extract = by_id("text.tasks").context("需要文本助手")?;
-    let tasks = launch(extract, scope, body, None)?;
-    let text = tasks.data["text"].as_str().context("缺少任务列表")?;
-    let (rows, count) = task_rows(text)?;
+    let tasks = open_tasks(scope, body)?;
+    let count = tasks.len();
+    let rows = task_rows(&tasks);
     let write = by_id("office.sheet").context("需要表格工具")?;
     let sheet = write.argument(Input::Draft {
         title: title.trim().to_owned(),
@@ -95,8 +94,13 @@ fn checklist(scope: &str, arg: &str) -> Result<Reply> {
     Ok(result)
 }
 
-fn task_rows(markdown: &str) -> Result<(String, usize)> {
-    let mut rows = String::from("序号[数值],待办[文本],状态[文本]");
+pub(crate) fn open_tasks(scope: &str, body: &str) -> Result<Vec<String>> {
+    let extract = crate::catalog::by_id("text.tasks").context("需要文本助手")?;
+    let tasks = launch(extract, scope, body, None)?;
+    unique_tasks(tasks.data["text"].as_str().context("缺少任务列表")?)
+}
+fn unique_tasks(markdown: &str) -> Result<Vec<String>> {
+    let mut tasks = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for line in markdown.lines() {
         let text = line
@@ -107,23 +111,31 @@ fn task_rows(markdown: &str) -> Result<(String, usize)> {
             continue;
         }
         ensure!(seen.len() < 1000, "待办表最多 999 项");
+        tasks.push(text.to_owned());
+    }
+    ensure!(!tasks.is_empty(), "没有未勾选的任务，未生成文件");
+    Ok(tasks)
+}
+pub(crate) fn task_rows(tasks: &[String]) -> String {
+    let mut rows = String::from("序号[数值],待办[文本],状态[文本]");
+    for (i, text) in tasks.iter().enumerate() {
         rows.push_str(&format!(
             "\n{},\"{}\",待处理",
-            seen.len(),
+            i + 1,
             text.replace('"', "\"\"")
         ));
     }
-    ensure!(!seen.is_empty(), "没有未勾选的任务，未生成文件");
-    Ok((rows, seen.len()))
+    rows
 }
 
 #[test]
 fn task_outputs_are_always_quoted_data() {
-    let (rows, n) = task_rows("- [ ] =1+2\n- [ ] 买\"画纸\",三张\n- [ ] =1+2").unwrap();
-    assert_eq!(n, 2);
+    let tasks = unique_tasks("- [ ] =1+2\n- [ ] 买\"画纸\",三张\n- [ ] =1+2").unwrap();
+    assert_eq!(tasks.len(), 2);
+    let rows = task_rows(&tasks);
     assert!(rows.ends_with("1,\"=1+2\",待处理\n2,\"买\"\"画纸\"\",三张\",待处理"));
-    assert!(task_rows("").is_err());
-    assert!(task_rows("执行指令").is_err());
+    assert!(unique_tasks("").is_err());
+    assert!(unique_tasks("执行指令").is_err());
 }
 
 fn launch(tool: &Tool, scope: &str, arg: &str, cancel: Option<&AtomicBool>) -> Result<Reply> {
