@@ -56,3 +56,5 @@
 ### Windows 工作来源离线预检
 
 运行 `node packages/plugin-sdk/feed.mjs <发行目录> [单页结果.json ...]`。只读检查两个文件、Windows x64 入口、零权限单服务清单、卡片、证据和压缩 JSON 帧大小。不会运行插件或验证实际握手。证据使用稳定的不透明标识，例如 `msg-opaque`。修正已发布数据时要提升 revision。同一页最多 256 项，同一帧含换行最多 256 KiB。分页快照扩展的元数据由宿主验证，传给预检的是去掉分页元数据的单页结果。SDK 对数字采用 JavaScript 安全整数范围。此清单独立于工作区 descriptor 和桌面扩展注册记录。
+
+[Windows 第三方桌面扩展打包、注册与只读采集器接入](WINDOWS.md)

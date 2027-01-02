@@ -9,6 +9,9 @@ pub(super) fn setup(db: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS mail_delivery(
             message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
             version INTEGER NOT NULL, taken INTEGER);
+        CREATE TABLE IF NOT EXISTS work_ended(
+            message INTEGER PRIMARY KEY, owner INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
+            client TEXT NOT NULL UNIQUE, ended INTEGER NOT NULL DEFAULT(unixepoch()), matched INTEGER);
         CREATE TABLE IF NOT EXISTS withdrawn(
             message INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS mail_keys(
@@ -197,7 +200,8 @@ impl Grant {
             .query_row(
                 "SELECT 0 FROM messages WHERE id=?1 AND owner=?2 AND direction=?3
              UNION ALL SELECT 1+EXISTS(SELECT 1 FROM withdrawn WHERE message=?1)
-             FROM receipts WHERE id=?1 AND owner=?2 AND direction=?3",
+             FROM receipts WHERE id=?1 AND owner=?2 AND direction=?3
+             UNION ALL SELECT 3 FROM work_ended WHERE message=?1 AND owner=?2 AND ?3=0 AND matched IS NULL",
                 params![id, self.id, inbound],
                 |r| r.get(0),
             )
@@ -205,6 +209,7 @@ impl Grant {
         Ok(match state.context("未找到消息或回执已过期")? {
             0 => "queued",
             1 => "confirmed",
+            3 => "unknown",
             _ => "withdrawn",
         })
     }
@@ -259,6 +264,33 @@ impl Grant {
             params![self.id,id])?==1,"消息已交给对端或来自旧版本，无法撤回");
         self.receipt(db, false, id, true)
     }
+    pub(super) fn end_wait(&self, db: &Connection, mid: i64, client: &str) -> Result<()> {
+        ensure!(!db.is_autocommit() && self.state(db, false, mid)? == "taken");
+        ensure!(
+            db.execute(
+                "INSERT INTO work_ended(message,owner,client)
+            SELECT message,owner,client FROM work_claims WHERE owner=?1 AND message=?2 AND client=?3
+            AND message=(SELECT min(id) FROM messages WHERE owner=?1 AND direction=0)",
+                params![self.id, mid, client]
+            )? == 1,
+            "队首或取件记录已改变"
+        );
+        ensure!(
+            db.execute(
+                "DELETE FROM messages WHERE owner=? AND id=? AND direction=0",
+                params![self.id, mid]
+            )? == 1
+        );
+        Ok(())
+    }
+    pub(super) fn match_late(&self, db: &Connection, mid: i64) -> Result<()> {
+        ensure!(!db.is_autocommit());
+        if db.execute("UPDATE work_ended SET matched=unixepoch() WHERE message=? AND owner=? AND matched IS NULL",params![mid,self.id])?==1{
+            self.receipt(db,false,mid,false)?;
+            db.execute("INSERT INTO work_submissions(message,owner,client) SELECT message,owner,client FROM work_ended WHERE message=? AND owner=?",params![mid,self.id])?;
+        }
+        Ok(())
+    }
     fn receipt(&self, db: &Connection, inbound: bool, id: i64, cancelled: bool) -> Result<()> {
         db.execute(
             "INSERT INTO receipts(id,owner,direction) VALUES(?,?,?)",
@@ -269,8 +301,8 @@ impl Grant {
         }
         db.execute(
             "DELETE FROM receipts WHERE owner=?1 AND direction=?2 AND id NOT IN
-            (SELECT id FROM receipts WHERE owner=?1 AND direction=?2 ORDER BY id DESC LIMIT 100)",
-            params![self.id, inbound],
+            (SELECT id FROM receipts WHERE owner=?1 AND direction=?2 ORDER BY id=?3 DESC,id DESC LIMIT 100)",
+            params![self.id, inbound,id],
         )?;
         Ok(())
     }
@@ -287,6 +319,7 @@ impl Grant {
                 SELECT id,direction,confirmed,
                     CASE WHEN w.message IS NULL THEN 'confirmed' ELSE 'withdrawn' END,NULL,1
                 FROM receipts LEFT JOIN withdrawn w ON w.message=id WHERE owner=?1
+                UNION ALL SELECT message,0,ended,'unknown',NULL,1 FROM work_ended WHERE owner=?1 AND matched IS NULL
             )
             SELECT a.id,a.direction,a.time,a.state,coalesce(a.taken,0),l.parent,coalesce(l.root,a.id)
             FROM items a LEFT JOIN mail_links l ON l.owner=?1 AND l.child=a.id
@@ -310,6 +343,7 @@ impl Grant {
 pub(super) fn describe(state: &str) -> &'static str {
     match state {
         "confirmed" => "对端已确认取件",
+        "unknown" => "已结束本地等待，送达未知",
         "withdrawn" => "已撤回",
         "waiting" => "等待对端读取，可撤回",
         "taken" => "已交给对端，等待对端确认取件",

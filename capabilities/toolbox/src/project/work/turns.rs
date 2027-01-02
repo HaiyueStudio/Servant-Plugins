@@ -119,7 +119,8 @@ impl Link {
                     .and_then(|user| user["clientId"].as_str());
                 let parent = if let Some(key) = client {
                     db.query_row(
-                        "SELECT message FROM work_submissions WHERE owner=?1 AND client=?2 UNION ALL SELECT message FROM work_claims WHERE owner=?1 AND client=?2",
+                        "SELECT message FROM work_submissions WHERE owner=?1 AND client=?2 UNION ALL SELECT message FROM work_claims WHERE owner=?1 AND client=?2
+                         UNION ALL SELECT message FROM work_ended WHERE owner=?1 AND client=?2 AND matched IS NULL",
                         params![self.id, key],
                         |r| r.get::<_, i64>(0),
                     )
@@ -145,10 +146,12 @@ impl Link {
         let tx = mail::transaction(db)?;
         let g = self.check(&tx)?;
         for (key, text, parent) in incoming {
-            if let Some(mid) = parent
-                && let Some(client) = self.claim(&tx, mid)?
-            {
-                self.confirm(&tx, mid, &client)?;
+            if let Some(mid) = parent {
+                if let Some(client) = self.claim(&tx, mid)? {
+                    self.confirm(&tx, mid, &client)?;
+                } else {
+                    g.match_late(&tx, mid)?;
+                }
             }
             let (_, replayed) = g.enqueue(&tx, true, &text, Some(&key[..32]), parent)?;
             if !replayed {
@@ -187,13 +190,18 @@ impl Link {
         api: &mut impl Backend,
         v: &Value,
     ) -> Result<Value> {
+        let end = v["op"] == "end_wait";
         let (mid, digest, token, created) = self.review.take().context("请先核对结果未知的发件")?;
         ensure!(
             v["number"] == mid
                 && v["token"] == token
                 && v["thread"] == self.target.thread
-                && v["received"] == true,
-            "需要确认客户端已收到此消息"
+                && if end {
+                    v["confirm"] == true && v["received"].is_null()
+                } else {
+                    v["received"] == true
+                },
+            "请核对本次操作与消息编号"
         );
         self.check(db)?.check(false)?;
         self.target.verify(api)?;
@@ -206,9 +214,13 @@ impl Link {
             "预览失效"
         );
         let client = self.claim(&tx, mid)?.context("未找到取件记录")?;
-        self.confirm(&tx, mid, &client)?;
+        if end {
+            g.end_wait(&tx, mid, &client)?;
+        } else {
+            self.confirm(&tx, mid, &client)?;
+        }
         tx.commit()?;
-        Ok(json!({"number":mid,"state":"resolved"}))
+        Ok(json!({"number":mid,"state":if end {"unknown"}else{"resolved"}}))
     }
     pub(super) fn preview(&mut self, db: &Connection, inspect: bool) -> Result<Value> {
         self.review = None;

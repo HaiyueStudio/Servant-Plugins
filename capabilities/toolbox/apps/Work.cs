@@ -90,6 +90,7 @@ internal static partial class App {
             pairing?"查询后请选择一条会话，核对目录和完整编号。":"点「重新连接」后开始同步。");
         var preview=ButtonAt(f,"核对待发",24,414,154);
         var send=ButtonAt(f,"确认发到客户端",192,414,193);
+        var endWait=ButtonAt(f,"结束等待",395,414,126);
         var sync=ButtonAt(f,"立即同步",531,414,133);
         var stop=ButtonAt(f,"断开并关闭",677,414,137);
         var body=Place(f,new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,AccessibleName="待发正文"},24,465,790,107,"");
@@ -112,10 +113,12 @@ internal static partial class App {
             sync.Enabled=idle&&active!=null;
             send.Text=draft!=null&&draft.unknown?"核实已收到":"确认发到客户端";
             send.Enabled=preview.Enabled&&draft!=null;
+            endWait.Visible=draft!=null&&draft.unknown;
+            endWait.Enabled=send.Enabled&&endWait.Visible;
             stop.Enabled=!busy;
             if(active!=null&&idle)timer.Start();
         };
-        foreach(var button in new[]{pick,list,connect,preview,send,sync,stop}){
+        foreach(var button in new[]{pick,list,connect,preview,send,endWait,sync,stop}){
             var color=button.BackColor;
             button.EnabledChanged+=(o,e)=>button.BackColor=button.Enabled?color:Color.FromArgb(221,230,236);
         }
@@ -163,6 +166,14 @@ internal static partial class App {
                     deadline=DateTime.UtcNow.AddMinutes(2);
                     body.Text=draft.text;
                     status.Text=draft.unknown?"#"+draft.number+" 上次发送结果未知。请先在客户端核对，不会重发。":"待发 #"+draft.number+"。请核对全部正文，两分钟内确认。";
+                }else if(op=="end_wait"){
+                    if(draft==null||!draft.unknown)return;
+                    if(!confirm(f,"结束本地等待 #"+draft.number+"？\n"+active.Target+
+                        "\n送达状态仍为未知。将删除本机待发正文并解除后续发件阻塞。不会撤回、重发或确认已收到。"))return;
+                    var ended=draft;
+                    clearDraft();
+                    await client.Call(new{op,ended.number,ended.token,thread=active.thread,confirm=true});
+                    status.Text="已结束等待 #"+ended.number+"，送达未知。请勿重复发送。";
                 }else if(op=="send"){
                     if(draft.unknown){
                         if(!confirm(f,"已在目标会话中核实收到 #"+draft.number+"？\n"+active.Target+
@@ -199,6 +210,7 @@ internal static partial class App {
         list.Click+=async(o,e)=>await execute("list");
         connect.Click+=async(o,e)=>await execute("connect");
         preview.Click+=async(o,e)=>await execute("preview");
+        endWait.Click+=async(o,e)=>await execute("end_wait");
         send.Click+=async(o,e)=>await execute("send");
         sync.Click+=async(o,e)=>await execute("poll");
         timer.Tick+=async(o,e)=>await execute("poll");

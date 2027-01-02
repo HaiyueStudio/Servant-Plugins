@@ -145,6 +145,7 @@ impl Grant {
                 "confirmed" => "已确认",
                 "taken" => "已取出",
                 "waiting" => "待取出",
+                "unknown" => "已结束等待，送达未知",
                 "withdrawn" => "已撤回",
                 _ => "旧版",
             };

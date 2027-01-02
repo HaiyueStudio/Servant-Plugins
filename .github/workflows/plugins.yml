@@ -31,6 +31,14 @@ jobs:
           Pop-Location
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           node tools/forge.mjs --verify
+      - name: Build isolated collector relay and check the Windows package
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path packages/plugin-sdk/collector/Cargo.toml --check
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          cargo clippy --manifest-path packages/plugin-sdk/collector/Cargo.toml --release --locked -- -D warnings
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node packages/plugin-sdk/collector.mjs build external.review 1.0.0 "$env:RUNNER_TEMP/collector-review"
       - name: Test offline toolbox, mailbox and Work session bridge
         run: cargo test --manifest-path capabilities/toolbox/Cargo.toml --release --locked
       - name: Test and package each standalone native driver

@@ -30,11 +30,21 @@ export function descriptor(pkg) {
     Object.assign(base,{title:s.title,driver:s.driver});
   } else if (s.kind === 'avatar') assert.equal(s.entry,'avatar.json');
   else {
+    assert.match(s.id,/^[a-z0-9-]{1,32}$/);
+    assert(safePath(s.id+'.json'));
     assert.match(s.entry, /^dist\/[a-z0-9_-][a-z0-9_.-]*\.exe$/i);
     // Prevent accidental aliasing of the official executable names.
     for (const id of ['play','tools']) {
       if (s.entry.toLowerCase() === 'dist/servant-'+id+'.exe') assert.equal(s.id,id);
+      if (s.id===id) assert.equal(s.entry,'dist/servant-'+id+'.exe');
     }
+  }
+  if(s.kind==='capability' && !['tools','play'].includes(s.id)) {
+    const files=s.files===undefined?[s.entry]:s.files;
+    assert(Array.isArray(files) && files.length<=256 && files.includes(s.entry));
+    assert(files.every(path=>safePath(path) && path.startsWith('dist/') &&
+      !/^servant-(play|tools)\.exe$/i.test(basename(path))));
+    assert.equal(new Set(files.map(path=>path.toLowerCase())).size,files.length);
   }
   const contract={driver:'game.session',arcade:'game.session',kit:'game.kit',provider:'game.session',native:'desktop.extension',hya:'avatar'};
   return {...base,contract:contract[s.runtime]+'/v1',requires:s.kind==='game'?[s.runtime==='driver'?'play/adapters-v2':'play/adapters-v1']:[]};
@@ -69,6 +79,9 @@ export function manifest(pkg, inventory) {
     return {path,bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};
   });
   assert(files.some(f => f.path === (d.runtime === 'arcade' ? basename(d.entry) : d.entry)));
+  if(d.runtime==='native' && !['tools','play'].includes(d.id)) {
+    assert.deepEqual(files.map(f=>f.path),[...(pkg.servant.files??[d.entry])].sort());
+  }
   if (['kit','provider','driver'].includes(d.runtime)) {
     const m=JSON.parse(readFileSync(inventory[d.entry],'utf8'));
     assert.equal(m.id,d.driver);

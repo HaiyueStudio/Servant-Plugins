@@ -21,6 +21,7 @@ internal static partial class App {
                 case "waiting":return inbound?"待收件":"等待对端取件";
                 case "taken":return inbound?"已取出，待确认":"对端已取出，待确认";
                 case "confirmed":return inbound?"已确认收件":"对端已确认";
+                case "unknown":return "已结束等待，送达未知";
                 case "withdrawn":return "已撤回";
                 default:return "旧版，取件状态未知";
             }

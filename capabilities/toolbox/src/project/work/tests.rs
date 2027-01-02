@@ -44,6 +44,9 @@ impl Backend for Fake {
                 json!({"data":rows})
             }
             "thread/queue/add" => {
+                if std::env::var_os("SERVANT_TEST_EXIT_BEFORE_QUEUE").is_some() {
+                    std::process::exit(82);
+                }
                 assert_eq!(params["threadId"], THREAD);
                 assert!(uuid(field(&params, "clientUserMessageId")?));
                 self.submissions.push(params.clone());
@@ -263,5 +266,81 @@ fn opt_in_current_does_not_import_completed_history() -> Result<()> {
             u32::from(active)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn end_wait_after_claim_crash_then_late_reply() -> Result<()> {
+    if let Ok(file) = std::env::var("SERVANT_TEST_EXIT_BEFORE_QUEUE") {
+        let (memory, mut s, mut api, g) = setup_fixture("both")?;
+        g.send(&memory, false, "one")?;
+        g.send(&memory, false, "two")?;
+        memory.execute("VACUUM INTO ?", [&file])?;
+        let db = Connection::open(file)?;
+        schema(&db)?;
+        let msg = ticket(&mut s, &db, &mut api)?;
+        s.handle(&db, &mut api, &msg)?;
+        panic!("the simulated client must exit before accepting this message");
+    }
+    let file = std::env::temp_dir().join(format!("servant-{}.sqlite", vault::random::<16>()?));
+    let out = std::process::Command::new(std::env::current_exe()?)
+        .arg("end_wait_after_claim_crash_then_late_reply")
+        .env("SERVANT_TEST_EXIT_BEFORE_QUEUE", &file)
+        .status()?;
+    assert_eq!(out.code(), Some(82));
+    let db = Connection::open(&file)?;
+    schema(&db)?;
+    let g = local(&db, SCOPE, "work")?;
+    let (_, _, mut api, _) = setup_fixture("both")?;
+    let mut s = Session::default();
+    s.handle(
+        &db,
+        &mut api,
+        &json!({"op":"open","id":g.id,"scope":SCOPE,"name":"work","confirm":true,"revision":0}),
+    )?;
+    let inspect = json!({"op":"preview","inspect":true});
+    let mut end = s.handle(&db, &mut api, &inspect)?;
+    let mid = end["number"].as_i64().unwrap();
+    assert_eq!(end["unknown"], true);
+    let client: String = db.query_row(
+        "SELECT client FROM work_claims WHERE message=?",
+        [mid],
+        |r| r.get(0),
+    )?;
+    end["op"] = json!("end_wait");
+    end["confirm"] = json!(true);
+    end["thread"] = json!(THREAD);
+    assert_eq!(s.handle(&db, &mut api, &end)?["state"], "unknown");
+    assert!(s.handle(&db, &mut api, &end).is_err());
+    assert_eq!(g.state(&db, false, mid)?, "unknown");
+    assert!(
+        g.history(&db)?
+            .iter()
+            .any(|r| r.id == mid && r.state == "unknown")
+    );
+    assert!(api.submissions.is_empty());
+    let msg = ticket(&mut s, &db, &mut api)?;
+    assert_eq!(msg["text"], "two");
+    s.handle(&db, &mut api, &msg)?;
+    let second = msg["number"].as_i64().unwrap();
+    let mut t = turn(SECOND, "completed", "late");
+    t["items"][0] = json!({"type":"userMessage","clientId":client});
+    api.turns.insert(0, t);
+    assert_eq!(
+        s.handle(&db, &mut api, &json!({"op":"poll"}))?["received"],
+        1
+    );
+    assert_eq!(g.state(&db, false, mid)?, "confirmed");
+    assert_eq!(g.state(&db, false, second)?, "confirmed");
+    assert_eq!(api.submissions.len(), 1);
+    let (id, _) = g.next(&db, true)?.unwrap();
+    assert_eq!(g.parent(&db, id)?, Some(mid));
+    assert!(db.query_row(
+        "SELECT matched>=ended FROM work_ended WHERE message=?",
+        [mid],
+        |r| r.get::<_, bool>(0)
+    )?);
+    drop(db);
+    std::fs::remove_file(file)?;
     Ok(())
 }

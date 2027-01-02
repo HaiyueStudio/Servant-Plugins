@@ -12,6 +12,11 @@ if ($env:SERVANT_PREBUILT -ne '1' -and $id -eq 'play') {
     & "$play/tools/build.ps1"
 }
 $files=[ordered]@{}
+$thirdParty=$pkg.servant.kind -ceq 'capability' -and $pkg.servant.runtime -ceq 'native' -and $id -notin 'tools','play'
+if ($pkg.servant.kind -ceq 'capability') {
+    & node "$root/tools/validate.mjs" .
+    if ($LASTEXITCODE) {throw "Invalid desktop capability"}
+}
 function Add-PluginFile([string]$Relative,[string]$Entry) {
     if ($Entry -match '[\\:]|(^|/)\.\.?(/|$)' -or $Entry.StartsWith('/')) {throw "Invalid entry $Entry"}
     $file=Get-Item -LiteralPath $Relative
@@ -35,6 +40,16 @@ if ($pkg.servant.kind -eq 'avatar') {
     Add-PluginFile 'target/pins/kit-pins.txt' 'tools/kit-pins.txt'
     $pin=(Get-Content -LiteralPath target/pins/service-pins.txt -Raw).Trim()
     if ($pin -ne (Get-FileHash dist/capabilities/haiyue.partner/game-partner.exe).Hash) {throw 'Arcade digest mismatch'}
+} elseif ($thirdParty) {
+    $paths = if ($null -eq $pkg.servant.files) { @($pkg.servant.entry) } else { $pkg.servant.files }
+    foreach ($rel in $paths | Sort-Object -CaseSensitive) {
+        $cursor=$PWD.Path
+        foreach($part in $rel.Split('/')) {
+            $cursor=Join-Path $cursor $part
+            if ((Get-Item -LiteralPath $cursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {throw "Linked path $rel"}
+        }
+        Add-PluginFile $cursor $rel
+    }
 } elseif ($pkg.servant.kind -eq 'game') {
     if ($pkg.servant.runtime -eq 'arcade') {
         $content=(Resolve-Path content).Path
@@ -68,7 +83,11 @@ try {
     [IO.File]::WriteAllText("$tmp.json",($inventory|ConvertTo-Json -Compress))
     & node "$root/tools/manifest.mjs" "$tmp.json" "$tmp.manifest"
     if ($LASTEXITCODE) {throw 'Manifest generation failed'}
-    if ($pkg.servant.kind -eq 'game') {Add-PluginFile "$tmp.manifest" 'manifest.json'}
+    $inventoryHashes=@{}
+    foreach($file in (Get-Content -LiteralPath "$tmp.manifest" -Raw | ConvertFrom-Json).files) {
+        $inventoryHashes["$id/$($file.path)"]=$file.sha256
+    }
+    if ($thirdParty -or $pkg.servant.kind -eq 'game') {Add-PluginFile "$tmp.manifest" 'manifest.json'}
     $archive=[IO.Compression.ZipFile]::Open($tmp,'Create')
     try {
         foreach ($entry in $files.Keys) {
@@ -88,6 +107,7 @@ try {
             $stream=$archive.GetEntry($entry).Open()
             try { $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
             finally { $stream.Dispose() }
+            if ($inventoryHashes.ContainsKey($entry) -and $inventoryHashes[$entry] -ne $hash) {throw "Inventory digest mismatch $entry"}
             if ($hash -ne (Get-FileHash -LiteralPath $files[$entry]).Hash) {throw "ZIP validation failed $entry"}
         }
     } finally { $archive.Dispose() }

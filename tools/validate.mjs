@@ -1,6 +1,6 @@
 import {descriptor, checkArcade} from '../packages/plugin-sdk/index.mjs';
 import assert from 'node:assert/strict';
-import { globSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, globSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -94,9 +94,11 @@ export function validate(dir) {
     if (['tools','play'].includes(id)) assert.equal(d.entry,'dist/servant-'+id+'.exe');
     assert.match(id, /^[a-z0-9-]{1,32}$/);
     assert.equal(pkg.name, '@servant/' + basename(dir));
-    const cargo = readFileSync(join(dir, 'Cargo.toml'), 'utf8').split(/^\[(?!package\])/m)[0];
-    const version = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-    assert.equal(version, pkg.version, 'Cargo version mismatch');
+    if (['tools','play'].includes(id) || existsSync(join(dir,'Cargo.toml'))) {
+      const cargo = readFileSync(join(dir, 'Cargo.toml'), 'utf8').split(/^\[(?!package\])/m)[0];
+      const version = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+      assert.equal(version, pkg.version, 'Cargo version mismatch');
+    }
   }
   return {...d, file:id + '-' + pkg.version + '.zip'};
 }

@@ -19,7 +19,12 @@ function reference(s) {
 }
 export function feedManifest(m) {
   exact(m,'manifest_version id version target entry args protocol provides requires permissions activation state_schema'+
-    (Object.hasOwn(m,'snapshot_pages')?' snapshot_pages':''));
+    (Object.hasOwn(m,'snapshot_pages')?' snapshot_pages':'')+
+    (Object.hasOwn(m,'collector_input')?' collector_input':''));
+  if(Object.hasOwn(m,'collector_input')) {
+    assert.equal(typeof m.collector_input,'boolean');
+    assert(!(m.collector_input && m.snapshot_pages));
+  }
   if(Object.hasOwn(m,'snapshot_pages')) assert.equal(typeof m.snapshot_pages,'boolean');
   assert.equal(m.manifest_version,1);
   assert.equal(m.state_schema,1);

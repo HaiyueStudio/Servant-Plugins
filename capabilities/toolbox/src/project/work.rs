@@ -306,7 +306,7 @@ impl Session {
             return match op {
                 "poll" => link.poll(db, api),
                 "preview" => link.preview(db, v["inspect"] == true),
-                "resolve" => link.resolve(db, api, v),
+                "resolve" | "end_wait" => link.resolve(db, api, v),
                 "send" => link.submit(db, api, v),
                 _ => bail!("已绑定工作会话，请关闭窗口后重选"),
             };
