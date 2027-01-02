@@ -7,8 +7,8 @@ if(!(Test-Path -LiteralPath $launcher)){throw 'Preview entry missing'}
 $shell=New-Object -ComObject WScript.Shell
 foreach($app in 'Pet','Gallery','Window','Frames','Office','Projects','Text','Guide'){
     $link=$shell.CreateShortcut((Join-Path $path "$app.lnk"))
-    $link.TargetPath=(Get-Command pwsh.exe -CommandType Application|Select-Object -First 1).Source
-    $extra=if($app -eq 'Guide'){' -STA'}else{''}
+    $link.TargetPath=Join-Path $PSHOME 'pwsh.exe'
+    $extra=if($app -in 'Guide','Gallery'){' -STA'}else{''}
     $link.Arguments='-NoProfile'+$extra+' -WindowStyle Hidden -File "'+$launcher+'" -App '+$app
     $link.WorkingDirectory=$path
     $icon=if($app -eq 'Frames'){'Window'}else{$app}

@@ -52,6 +52,8 @@
     "check:plans": "python -B -X utf8 capabilities/toolbox/tools/plans.py",
     "check:choices": "python -B -X utf8 capabilities/toolbox/tools/choices.py",
     "check:tool-api": "python -X utf8 capabilities/toolbox/tools/tool_api.py",
+    "pack:preview": "pwsh -NoProfile -File tools/pack-preview.ps1",
+    "check:preview": "python -B -X utf8 tools/check-preview.py",
     "check:quickstart": "python -B -X utf8 tools/check-quickstart.py",
     "check:drift": "python -B -X utf8 tools/check-exchange.py --drift",
     "check:tide": "python -B -X utf8 tools/check-exchange.py --tide",

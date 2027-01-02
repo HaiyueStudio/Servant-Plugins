@@ -1,7 +1,7 @@
 #requires -Version 7.4
 using namespace System.Windows.Forms
 using namespace System.Drawing
-# Local reference only. Examples are inert text, never evaluated or sent.
+# Example text is never passed to the launcher. Only fixed local app names are accepted.
 param([switch]$Verify,[string]$Snapshot)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -9,8 +9,24 @@ Add-Type -AssemblyName System.Windows.Forms
 $cards=Get-Content -LiteralPath "$PSScriptRoot/guide.json" -Raw -Encoding utf8 | ConvertFrom-Json
 if(!$cards.Count){throw 'Missing guide entries'}
 $entries=[ordered]@{}
+$apps=@{Pet='桌宠';Gallery='形象画廊';Window='窗口助手';Frames='录屏预览';Office='办公助手';Projects='项目授权';Text='文本助手'}
+$startFile=Join-Path $PSScriptRoot 'Start.ps1'
+$canLaunch=Test-Path -LiteralPath $startFile -PathType Leaf
+function Get-GuideLaunch([string]$name){
+    if($name -cnotin $apps.Keys -or !$canLaunch){throw 'No matching local app'}
+    $info=[Diagnostics.ProcessStartInfo]::new()
+    $info.FileName=Join-Path $PSHOME 'pwsh.exe'
+    $info.UseShellExecute=$false
+    $info.WorkingDirectory=$PSScriptRoot
+    $info.CreateNoWindow=$true
+    $info.WindowStyle='Hidden'
+    foreach($arg in '-NoProfile','-STA','-WindowStyle','Hidden','-File',$startFile,'-App',$name){
+        $info.ArgumentList.Add($arg)
+    }
+    $info
+}
 foreach($item in $cards){
-    if($item.app -cnotin 'Pet','Window','Projects','Office','Frames','Gallery','Text' -or
+    if($item.app -isnot [string] -or $item.app -cnotin $apps.Keys -or
         !$item.title -or !$item.steps -or !$item.note -or !$item.group -or !$item.examples.Count){
         throw 'Invalid guide entry'
     }
@@ -97,8 +113,10 @@ $list.Add_DrawItem({
 $count=Add-GuideLabel $window 25 553 300 28 '' 13 $muted
 $panel=Add-GuideControl $window ([Panel]::new()) 326 22 559 546 '任务说明'
 $panel.BackColor=[Color]::White
-$source=Add-GuideLabel $panel 24 21 510 25 '' 15 $accent Bold
-$title=Add-GuideLabel $panel 23 51 510 43 '' 25 $ink Bold
+$source=Add-GuideLabel $panel 24 22 342 25 '' 15 $accent Bold
+$open=Add-GuideButton $panel 382 13 151 '打开应用' $true
+$open.AccessibleDescription='只打开当前主题对应的预览应用，不发送示例或授予权限。'
+$title=Add-GuideLabel $panel 23 55 510 43 '' 25 $ink Bold
 $steps=Add-GuideLabel $panel 24 103 510 100 '' 17
 $note=Add-GuideLabel $panel 24 209 510 80 '' 15 $muted
 $null=Add-GuideLabel $panel 24 302 490 24 '选择示例，核对后粘贴给桌宠' 15 $accent Bold
@@ -110,7 +128,9 @@ $example.ReadOnly=$true
 $example.BackColor=$light
 $example.BorderStyle='None'
 $example.ScrollBars='Vertical'
-$copy=Add-GuideButton $panel 26 482 121 '复制示例' $true
+$copy=Add-GuideButton $panel 26 482 121 '复制示例' $false
+$copy.BackColor=$light
+$copy.ForeColor=$accent
 $feedback=Add-GuideLabel $panel 162 490 378 48 '' 14 $muted
 
 function Update-GuideExample {
@@ -119,6 +139,9 @@ function Update-GuideExample {
     $feedback.Text=if($copy.Enabled){'只复制文字，不执行指令。'}else{''}
 }
 function Update-GuideTopic {
+    $open.Enabled=$false
+    $open.BackColor=$light
+    $open.Text=$open.AccessibleName='打开应用'
     $choices.Items.Clear()
     if($list.SelectedIndex -lt 0){
         $source.Text='本地指南'
@@ -129,7 +152,10 @@ function Update-GuideTopic {
         return
     }
     $card=$entries[$list.SelectedItem]
-    $source.Text="$($card.group)    /    预览目录中的 $($card.app).lnk"
+    $source.Text="$($card.group)    /    $($card.app).lnk"
+    $open.Text=$open.AccessibleName='打开'+$apps[$card.app]
+    $open.Enabled=$canLaunch
+    $open.BackColor=if($canLaunch){$accent}else{$light}
     $title.Text=$card.title
     $steps.Text=$card.steps
     $note.Text=$card.note
@@ -146,9 +172,11 @@ function Update-GuideSearch {
     $list.BeginUpdate()
     try {
         $list.Items.Clear()
+        $matchApp=$term -in $apps.Keys -or $term -in $apps.Values
         foreach($key in $entries.Keys){
             $c=$entries[$key]
-            $haystack=($key,$c.app,$c.steps,$c.note,($c.examples -join ' ')) -join ' '
+            if($matchApp -and $term -notin $c.app,$apps[$c.app]){continue}
+            $haystack=($key,$c.app,$apps[$c.app],$c.steps,$c.note,($c.examples -join ' ')) -join ' '
             if($haystack.Contains($term,[StringComparison]::OrdinalIgnoreCase)){
                 [void]$list.Items.Add($key)
             }
@@ -162,6 +190,15 @@ $clear.Add_Click({$search.Clear();$search.Focus()|Out-Null})
 $choices.Add_SelectedIndexChanged({Update-GuideExample})
 $list.Add_SelectedIndexChanged({Update-GuideTopic})
 $search.Add_TextChanged({Update-GuideSearch})
+$open.Add_Click({
+    if($Verify -or !$canLaunch -or $list.SelectedIndex -lt 0){return}
+    $card=$entries[$list.SelectedItem]
+    try{
+        $proc=[Diagnostics.Process]::Start((Get-GuideLaunch $card.app))
+        $proc.Dispose()
+        $feedback.Text='已请求打开'+$apps[$card.app]+'，没有发送示例。'
+    }catch{$feedback.Text='无法启动，请检查预览文件是否完整。'}
+})
 $copy.Add_Click({
     if($Verify -or !$example.Text){return}
     try{
@@ -197,6 +234,12 @@ try{
     foreach($c in $cards){
         $list.SelectedIndex=$index
         if($title.Text -cne $c.title -or $choices.Items.Count -ne $c.examples.Count){throw 'Wrong guide entry'}
+        if($open.Enabled -ne $canLaunch -or $open.Text -cne ('打开'+$apps[$c.app])){throw 'Wrong launcher state'}
+        if($canLaunch){
+            $launch=Get-GuideLaunch $c.app
+            if($launch.ArgumentList.Count -ne 8 -or $launch.ArgumentList[5] -cne $startFile -or
+                $launch.ArgumentList[7] -cne $c.app -or $launch.UseShellExecute){throw 'Unexpected launcher arguments'}
+        }
         foreach($label in $source,$title,$steps,$note){
             $fit=$label.GetPreferredSize([Size]::new($label.Width,0))
             if($fit.Height -gt $label.Height){throw "Guide text clipped: $($label.Text)"}
@@ -208,11 +251,18 @@ try{
         $index++
     }
     $search.Text='[.*]'
-    if($list.Items.Count -or $example.Text -or $copy.Enabled){throw 'Stale guide selection'}
+    if($list.Items.Count -or $example.Text -or $copy.Enabled -or $open.Enabled){throw 'Stale guide selection'}
     $search.Text='mcp'
     if($list.Items.Count -ne 1 -or $source.Text -notmatch 'Projects'){throw 'Cannot find project help'}
+    $search.Text='办公助手'
+    if($list.Items.Count -lt 6 -or $source.Text -notmatch 'Office'){throw 'Missing Office routes'}
     $search.Text='录屏'
     if($list.Items.Count -lt 2){throw 'Missing recorder help'}
+    foreach($bad in 'Pet -App Office','Guide','../Pet','pet',''){
+        $blocked=$false
+        try{$null=Get-GuideLaunch $bad}catch{$blocked=$true}
+        if(!$blocked){throw 'Unexpected launcher route'}
+    }
     $search.Clear()
     if($list.Items.Count -ne $cards.Count){throw 'Reset did not restore list'}
     if($Snapshot){
@@ -222,5 +272,5 @@ try{
             $bitmap.Save($Snapshot,[Imaging.ImageFormat]::Png)
         }finally{$bitmap.Dispose()}
     }
-    "Verified $index local guide entries, fitting, selection and search"
+    "Verified $index local guide entries, layout, search and launch targets (preview=$canLaunch)"
 }finally{$window.Dispose()}

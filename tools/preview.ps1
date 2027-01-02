@@ -1,24 +1,26 @@
 #requires -Version 7.4
 # Prepare an opt-in local preview from reviewed local builds. No changes to the normal registry.
-param([switch]$Launch,[string]$HostExe="$PSScriptRoot/../../Servant/target/release/haiyue-pet.exe")
+param([switch]$Launch,[switch]$Prebuilt,[string]$HostExe="$PSScriptRoot/../../Servant/target/release/haiyue-pet.exe")
 $ErrorActionPreference='Stop'
 $old=$env:LOCALAPPDATA
-Push-Location "$PSScriptRoot/.."
+Push-Location -LiteralPath "$PSScriptRoot/.."
 try {
     $work=Join-Path $old ("Servant-Preview/preview-"+[guid]::NewGuid().ToString('N').Substring(0,10))
     [void][IO.Directory]::CreateDirectory($work)
     $env:LOCALAPPDATA=[IO.Directory]::CreateDirectory((Join-Path $work 'profile')).FullName
     Copy-Item -LiteralPath $HostExe -Destination "$work/HaiyuePet.exe"
-    $catalog=Get-Content dist/catalog.json -Raw|ConvertFrom-Json
+    $catalog=Get-Content -LiteralPath dist/catalog.json -Raw|ConvertFrom-Json
     foreach($id in 'tools','play'){
         $p=$catalog.plugins|Where-Object id -ceq $id
         if(!$p -or $p.file -cne "$id-$($p.version).zip" -or $p.version -notmatch '^\d+\.\d+\.\d+$'){throw "Invalid catalog entry $id"}
         $zip="$PWD/dist/$($p.file)"
-        if((Get-FileHash $zip).Hash -ne $p.sha256){throw "Digest mismatch $id"}
+        if((Get-FileHash -LiteralPath $zip).Hash -ne $p.sha256){throw "Digest mismatch $id"}
         [IO.Compression.ZipFile]::ExtractToDirectory($zip,$work)
     }
     $module="./packages/appearance-hya"
-    $appearance=& "$module/pack.ps1"
+    $appearance=if($Prebuilt){
+        Get-FileHash -LiteralPath 'dist/appearance/repository/index.json'|Select-Object Path,Hash
+    }else{& "$module/pack.ps1"}
     $params=@{HostExe="$work/HaiyuePet.exe"; ProfileDir=$env:LOCALAPPDATA; Index=$appearance.Path; IndexSha256=$appearance.Hash}
     $status=& "$module/install.ps1" @params -Action Install -Kind Provider -Id servant.hya
     foreach($asset in 'haiyue.whale','haiyue.maple'){
@@ -84,7 +86,25 @@ try {
     }
     'Verified DOCX and checklist reply writers'
     & "$work/play/tools/register.ps1" Install
-    & "$work/play/tools/adapters.ps1" Connect -Catalog dist/catalog.json -Sha256 (Get-FileHash dist/catalog.json).Hash
+    $gameCatalog=(Resolve-Path -LiteralPath 'dist/catalog.json').Path
+    if($Prebuilt){
+        # Make the selected adapters reinstallable after the kit is removed.
+        $library=[IO.Directory]::CreateDirectory("$work/games").FullName
+        $items=@($catalog.plugins|Where-Object kind -ceq 'game')
+        if($items.Count -ne 3){throw 'Expected exactly three offline games'}
+        foreach($game in $items){
+            if($game.id -cnotin 'game.whale-maker','game.dafeiyu','game.tide-rescue' -or
+               $game.version -cnotmatch '^\d+\.\d+\.\d+$' -or $game.file -cne "$($game.id)-$($game.version).zip"){
+                throw 'Unexpected offline game'
+            }
+            $file=Join-Path $library $game.file
+            Copy-Item -LiteralPath "dist/$($game.file)" -Destination $file
+            if((Get-FileHash -LiteralPath $file).Hash -ne $game.sha256){throw 'Invalid offline game digest'}
+        }
+        $gameCatalog=Join-Path $library 'catalog.json'
+        [IO.File]::WriteAllText($gameCatalog,(@{format=1;plugins=$items}|ConvertTo-Json -Depth 16))
+    }
+    & "$work/play/tools/adapters.ps1" Connect -Catalog $gameCatalog -Sha256 (Get-FileHash -LiteralPath $gameCatalog).Hash
     foreach($slug in 'whale-maker','dafeiyu','tide-rescue'){& "$work/play/tools/adapters.ps1" Install $slug}
     foreach ($title in '鲸屿制造','大肥鱼','潮汐救援') {
         $report=& "$work/HaiyuePet.exe" --extension-test play "学习报告 $title" 2>&1|Out-String
@@ -116,10 +136,23 @@ try {
         if((Get-FileHash -LiteralPath $dest).Hash -ne $part.sha256){throw 'Artifact changed'}
     }
     $launcher=(Get-Content -LiteralPath tools/run-preview.ps1 -Raw).Replace('__GALLERY_SHA256__',$appearance.Hash)
-    [IO.File]::WriteAllText("$work/Start.ps1",$launcher)
     foreach($file in 'guide.ps1','guide.json'){
         Copy-Item -LiteralPath "tools/$file" -Destination "$work/$file"
     }
+    $files=@('guide.ps1','guide.json','HaiyuePet.exe','appearance/gallery.ps1','appearance/install.ps1',
+        'appearance/repository/index.json','tools/dist/ServantOffice.exe','tools/dist/ServantText.exe',
+        'tools/dist/ServantProjects.exe','tools/dist/ServantWindow.exe','tools/dist/servant-tools.exe',
+        'play/dist/servant-play.exe','play/dist/capabilities/haiyue.partner/game-partner.exe')
+    foreach($part in @($local.provider)+@($local.assets)){$files+='appearance/repository/'+$part.file}
+    if($Prebuilt){
+        $files+='games/catalog.json'
+        foreach($game in $items){$files+='games/'+$game.file}
+    }
+    $pins=[ordered]@{}
+    foreach($file in $files){$pins.Add($file,(Get-FileHash -LiteralPath "$work/$file").Hash)}
+    $launcher=$launcher.Replace('__STATIC_HASHES__',($pins|ConvertTo-Json -Compress))
+    [IO.File]::WriteAllText("$work/Start.ps1",$launcher)
+    & "$work/Start.ps1" -VerifyOnly
     & "$work/guide.ps1" -Verify
     & ./tools/shortcuts.ps1 -Preview $work
     if(!(Test-Path -LiteralPath "$work/Guide.lnk" -PathType Leaf)){throw 'Missing usage guide shortcut'}

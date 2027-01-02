@@ -60,7 +60,7 @@ def check(root):
         response = subprocess.check_output([host,'--extension-test',first[1:],query],env=env,timeout=30,encoding='utf-8')
         assert response.startswith(f'PASS {first[1:]} active=false '),response
         if action=='最近成果':
-            expected={'全部':'共 8 份','表格':'共 5 份','截图':'暂无这类','录屏':'暂无这类','资料包':'暂无这类'}[query.split()[1]]
+            expected={'全部':'共 8 份','文档':'共 3 份','表格':'共 5 份','截图':'暂无这类','录屏':'暂无这类','资料包':'暂无这类'}[query.split()[1]]
         elif action in WRITERS:
             expected='已生成'
         else:
