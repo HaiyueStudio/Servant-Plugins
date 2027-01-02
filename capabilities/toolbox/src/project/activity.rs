@@ -124,6 +124,7 @@ fn report(db: &Connection, g: &Grant) -> Result<Value> {
         FROM grants g LEFT JOIN profiles p ON p.owner=g.id WHERE g.id=? AND expires>unixepoch()",
         [g.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
     let config = match selector {
+        _ if work::is_work(db, g.id)? => "本机工作会话 · 请在 Projects 中核对连接状态",
         None => "手动密钥 · 不保存连接配置",
         Some(s) if approval::digest(db, &s).is_ok() => "本机配置可用",
         _ => "本机配置失效，请撤销并重新配对",

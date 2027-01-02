@@ -21,6 +21,7 @@ internal static partial class App {
         public long expires{get;set;}
         public bool bound{get;set;}
         public bool paired{get;set;}
+        public bool work{get;set;}
         public bool paused{get;set;}
         public long revision{get;set;}
         public long contacted{get;set;}
@@ -109,6 +110,7 @@ internal static partial class App {
         mode.Items.AddRange(new[]{"桌宠只收 · 对端投递","桌宠只发 · 对端取件","双向收发"});mode.SelectedIndex=0;
         var ttl=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="授权时间"},275,215,159,31,"");
         ttl.Items.AddRange(new[]{"15 分钟","1 小时","8 小时","24 小时"});ttl.SelectedIndex=0;
+        var attach=ButtonAt(f,"接入工作会话",448,209,178);
         var allow=ButtonAt(f,"核对并批准",641,209,150);
         var dismiss=ButtonAt(f,"拒绝",803,209,125);
         var restrict=Place(f,new CheckBox{AccessibleName="启用目录限制"},24,258,172,31,"限定单个工作目录");
@@ -122,8 +124,8 @@ internal static partial class App {
         var status=Place(f,new Label(),530,459,398,48,"载入本机配对记录…");
         var output=Place(f,new TextBox{Multiline=true,ReadOnly=true,BackColor=Color.White,
             AccessibleName="本机 MCP 配置或后台监听指令",ScrollBars=ScrollBars.Vertical},24,509,904,86,"");
-        Place(f,new Label(),24,608,907,64,"仅限本机 stdio MCP。选中授权后查看配置，手动放入受信任客户端的对应项目。配置仅供当前 Windows 用户使用，请勿分享。项目代号是本地信箱名，不能证明 ChatGPT 项目身份。不会自动读取聊天记录或监听窗口。");
-        foreach(var button in new[]{toggle,diagnose,watch,revoke,mail,connect,allow,dismiss}){
+        Place(f,new Label(),24,608,907,64,"「接入工作会话」绑定本机 ChatGPT 的 Codex 会话。选中下表的授权可重新连接。「核对并批准」用于其他受信任的本机 MCP 对端，配置请勿分享。信箱代号不能证明云端项目身份。");
+        foreach(var button in new[]{attach,toggle,diagnose,watch,revoke,mail,connect,allow,dismiss}){
             var background=button.BackColor;
             button.EnabledChanged+=(o,e)=>button.BackColor=button.Enabled?background:Color.FromArgb(221,230,236);
         }
@@ -132,13 +134,15 @@ internal static partial class App {
             refresh.Enabled=!busy;
             pending.Enabled=grants.Enabled=mode.Enabled=ttl.Enabled=!busy;
             restrict.Enabled=!busy;root.Enabled=restrict.Checked&&!busy;
-            allow.Enabled=dismiss.Enabled=!busy&&Selection(pending)!=null;
+            attach.Enabled=allow.Enabled=dismiss.Enabled=!busy&&Selection(pending)!=null;
             var row=Selection(grants);
             bool active=!busy&&row!=null&&!row.paused;
             revoke.Enabled=!busy&&row!=null;
             toggle.Enabled=!busy&&row!=null&&row.paired;
             toggle.Text=row!=null&&row.paused?"恢复收发":"暂停收发";
-            diagnose.Enabled=mail.Enabled=active;
+            diagnose.Enabled=active&&!row.work;
+            mail.Enabled=active;
+            connect.Text=row!=null&&row.work?"连接工作会话":"查看连接配置";
             connect.Enabled=active&&row.paired;
             watch.Enabled=active&&(row.mode=="in"||row.mode=="both");
         };
@@ -154,6 +158,17 @@ internal static partial class App {
             output.Text="/tools 后台监听 "+row.name;
             output.SelectAll();output.Focus();
             status.Text="仅提示待取数量。请核对 /tools 当前范围 为 "+row.scope+" 后再复制指令。";
+        };
+        attach.Click+=(o,e)=>{
+            var row=Selection(pending);
+            if(row==null||busy)return;
+            output.Clear();
+            string direction=new[]{"in","out","both"}[mode.SelectedIndex];
+            int duration=new[]{900,3600,28800,86400}[ttl.SelectedIndex];
+            var dialog=WorkForm(row,direction,duration,restrict.Checked?root.Text.Trim():"",confirm);
+            dialog.FormClosed+=(sender,args)=>{if(!f.IsDisposed)refresh.PerformClick();};
+            dialog.Show(f);
+            refresh.PerformClick();
         };
         diagnose.Click+=(o,e)=>{
             var row=Selection(grants);
@@ -180,7 +195,7 @@ internal static partial class App {
             }
             foreach(var row in data.grants){
                 var item=new ListViewItem(new[]{row.scope,row.name,Mode(row.mode)+(row.bound?" · 限":""),row.inbox+" / "+row.outbox,
-                    row.paused?"已暂停":row.paired?When(row.contacted):"手动配对",When(row.expires)}){Tag=row};
+                    row.paused?"已暂停":row.work?"工作会话":row.paired?When(row.contacted):"手动配对",When(row.expires)}){Tag=row};
                 if(row.paused){
                     item.ForeColor=Color.FromArgb(120,71,5);
                     item.BackColor=Color.FromArgb(255,243,215);
@@ -249,7 +264,9 @@ internal static partial class App {
                 if(row==null||!row.paired)return;
                 resuming=row.paused;
                 string caption=resuming?"恢复收发":"暂停收发";
-                string detail=resuming
+                string detail=row.work
+                    ?(resuming?"恢复后请重新连接工作会话并按需开启监听。":"工作会话将停止同步。已提交到客户端的内容不会被撤回，保留信箱和原到期时间。")
+                    :resuming
                     ?"继续使用原配置，需重启对端连接并重新开启监听。\n原配置的所有持有者都能重新连接。若已不再信任，请撤销。"
                     :"保留信箱、回执和原到期时间。到期仍会清空。\n暂停会停用对端连接与此前的待确认指令，不会撤回已显示或保存的内容。";
                 if(!confirm(f,caption+"    "+row.Identity+"\n"+Mode(row.mode)+(row.bound?"    已限制目录":"    未限定目录")+
@@ -258,6 +275,14 @@ internal static partial class App {
             }else if(button==connect||button==revoke){
                 var row=Selection(grants);
                 if(row==null)return;
+                if(button==connect&&row.work){
+                    output.Clear();
+                    var dialog=WorkForm(row,row.mode,0,"",confirm);
+            dialog.FormClosed+=(sender,args)=>{if(!f.IsDisposed)refresh.PerformClick();};
+            dialog.Show(f);
+                    refresh.PerformClick();
+                    return;
+                }
                 if(button==revoke&&!confirm(f,"撤销 "+row.Identity+" 的授权？\n该配置将停止工作，所有未确认收发消息会一起清空。"))return;
                 request=new{op=button==connect?"config":"revoke",row.id,row.scope,row.name,row.revision};
             }

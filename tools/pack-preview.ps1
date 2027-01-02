@@ -65,7 +65,7 @@ try{
         Add-Payload 'Install.ps1' ([Text.Encoding]::UTF8.GetBytes($setup))
     }finally{$zip.Dispose()}
     $hash=(Get-FileHash -LiteralPath $tmp).Hash
-    $file="$dist/Servant-P08-$($hash.Substring(0,12)).zip"
+    $file="$dist/Servant-P09-$($hash.Substring(0,12)).zip"
     if(Test-Path -LiteralPath $file){
         if((Get-FileHash -LiteralPath $file).Hash -cne $hash){throw 'Unexpected prior kit with the same name'}
     }else{[IO.File]::Move($tmp,$file)}

@@ -9,6 +9,7 @@ mod mail;
 mod pause;
 mod reply;
 mod vault;
+pub mod work;
 mod workspace;
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};

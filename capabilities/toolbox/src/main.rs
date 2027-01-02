@@ -100,6 +100,7 @@ fn main() -> Result<()> {
         Some("--project-mcp") if args.len() == 1 => return project::mcp(None),
         Some("--project-profile") if args.len() == 2 => return project::mcp(Some(&args[1])),
         Some("--project-copy") if args.len() == 1 => return project::copy::desktop(),
+        Some("--work-link") if args.len() == 1 => return project::work::serve(),
         Some("--project-manage") if args.len() == 1 => return project::approval::manage(),
         Some("--project-mcp" | "--project-profile" | "--project-manage" | "--project-copy") => {
             bail!("项目命令参数无效")

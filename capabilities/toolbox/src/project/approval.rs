@@ -11,7 +11,7 @@ pub(super) fn setup(db: &Connection) -> Result<()> {
         fingerprint TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS grant_revisions(owner INTEGER PRIMARY KEY REFERENCES grants ON DELETE CASCADE,
         revision INTEGER NOT NULL CHECK (revision>0));")?;
-    Ok(())
+    work::setup(db)
 }
 pub(super) fn expire(db: &Connection) -> Result<()> {
     db.execute("DELETE FROM project_probes WHERE expires<=unixepoch()", [])?;
@@ -65,7 +65,7 @@ fn grant_info(db: &Connection, scope: Option<&str>) -> Result<Vec<Value>> {
         coalesce(p.contacted,0),
         (SELECT count(*) FROM messages WHERE owner=g.id AND direction=1),
         (SELECT count(*) FROM messages WHERE owner=g.id AND direction=0),EXISTS(SELECT 1 FROM root_bindings WHERE owner=g.id),
-        coalesce((SELECT revision FROM grant_revisions WHERE owner=g.id),0)
+        coalesce((SELECT revision FROM grant_revisions WHERE owner=g.id),0),EXISTS(SELECT 1 FROM work_links WHERE owner=g.id)
         FROM grants g LEFT JOIN profiles p ON p.owner=g.id
         WHERE (?1 IS NULL OR g.scope=?1) AND g.expires>unixepoch()
         ORDER BY g.id DESC LIMIT 256",
@@ -75,7 +75,7 @@ fn grant_info(db: &Connection, scope: Option<&str>) -> Result<Vec<Value>> {
         Ok(json!({
         "id":r.get::<_,i64>(0)?,"scope":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,
         "mode":mode.strip_prefix("paused:").unwrap_or(&mode),
-        "paused":mode.starts_with("paused:"),"revision":r.get::<_,i64>(10)?,"expires":r.get::<_,i64>(4)?,"paired":r.get::<_,bool>(5)?,
+        "work":r.get::<_,bool>(11)?,"paused":mode.starts_with("paused:"),"revision":r.get::<_,i64>(10)?,"expires":r.get::<_,i64>(4)?,"paired":r.get::<_,bool>(5)?,
         "contacted":r.get::<_,i64>(6)?,"inbox":r.get::<_,i64>(7)?,"outbox":r.get::<_,i64>(8)?,"bound":r.get::<_,bool>(9)?
     }))})?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(entries)
@@ -110,7 +110,7 @@ pub(super) fn overview(db: &Connection, scope: &str) -> Result<String> {
         .collect::<Vec<_>>()
         .join("\n"))
 }
-fn create(db: &Connection, v: &Value) -> Result<Value> {
+pub(super) fn create(db: &Connection, v: &Value) -> Result<Value> {
     let code = v["code"].as_str().context("缺少核对码")?;
     let ttl = v["seconds"].as_i64().context("缺少时效")?;
     ensure!(matches!(ttl, 900 | 3600 | 28800 | 86400), "时效无效");
@@ -150,6 +150,7 @@ fn create(db: &Connection, v: &Value) -> Result<Value> {
 }
 
 fn configuration(db: &Connection, id: i64) -> Result<Value> {
+    ensure!(!work::is_work(db, id)?, "工作会话不提供 MCP 配置");
     let selector=db.query_row("SELECT selector FROM profiles JOIN grants ON owner=id WHERE id=? AND expires>unixepoch()",
         [id],|r|r.get::<_,String>(0)).context("没有可用的本机连接配置")?;
     digest(db, &selector).context("本机配置无法读取，请撤销并重新配对")?;

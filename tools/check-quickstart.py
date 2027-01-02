@@ -14,7 +14,7 @@ BASE = Path(__file__).resolve().parents[1]
 DIST = BASE/'dist'
 ROUTES = {'鲸屿制造':'whale-maker', '大肥鱼':'dafeiyu', '潮汐救援':'tide-rescue'}
 WRITERS = {'周报','会议纪要','文档','预算','表格','待办表','柱状图','折线图'}
-QUERIES = {'当前范围','帮助','字数统计','工具目录','最近成果','项目授权','提取待办'}
+QUERIES = {'配对项目','当前范围','帮助','字数统计','工具目录','最近成果','项目授权','提取待办'}
 
 
 def check(root):
@@ -44,7 +44,7 @@ def check(root):
     examples = dict.fromkeys(s for card in cards for s in card['examples'])
     launches = set()
     checked = set()
-    checks = {'当前范围':'whale/fixture','字数统计':'非空白字符','帮助':'工具目录',
+    checks = {'配对项目':'核对码','当前范围':'whale/fixture','字数统计':'非空白字符','帮助':'工具目录',
               '工具目录':'最近成果','项目授权':'还没有项目授权','提取待办':'向设计组确认插图',
               '自迭代游戏':'已采用','学习报告':'学习报告','陪玩习惯':'学习已关闭','复盘帮助':'评测图'}
     for line in examples:
@@ -57,6 +57,8 @@ def check(root):
             assert query in {'学习报告','陪玩习惯','复盘帮助','学习报告 潮汐救援','自迭代游戏 潮汐救援'}
         else:
             assert first=='/tools' and action in WRITERS|QUERIES
+            if action=='配对项目':
+                assert query=='配对项目 work'
         response = subprocess.check_output([host,'--extension-test',first[1:],query],env=env,timeout=30,encoding='utf-8')
         assert response.startswith(f'PASS {first[1:]} active=false '),response
         if action=='最近成果':

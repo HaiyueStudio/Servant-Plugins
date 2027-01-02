@@ -79,7 +79,11 @@ pub(super) fn change(db: &Connection, request: &Value, paused: bool) -> Result<V
             db.query_row("SELECT sealed FROM profiles WHERE owner=?", [id], |r| {
                 r.get(0)
             })?;
-        let label = format!("servant.profile.v1/{selector}");
+        let label = if work::is_work(db, id)? {
+            format!("servant.work.v1/{selector}")
+        } else {
+            format!("servant.profile.v1/{selector}")
+        };
         let previous = vault::recover(&label, &sealed).context("本机配置损坏，不能恢复")?;
         ensure!(
             stamp == paused_stamp(db, id, direction, &hash(&previous))?,

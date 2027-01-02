@@ -13,6 +13,10 @@
 | [@servant/game-*](games) | game.<短名> | 16 个 WebView 游戏、四个独立原生驱动（潮汐救援、谷外之光、鲸屿制造、大肥鱼）、11 个开发套件和 1 个提供方 |
 | [@servant/plugin-sdk](packages/plugin-sdk) | 开发工具 | Manifest v1、资源协议、[工具调用客户端](packages/plugin-sdk/TOOLS.md) 和 game.session 测试客户端 |
 
+## P09 连接 ChatGPT 桌面工作会话
+
+[首次连接、收发与验收](P09.md) · 本地工具箱 0.23.0 增加按账号、工作目录和会话编号授权的 Codex 工作会话入口。普通云端 ChatGPT 聊天不在此接口范围内。
+
 ## P08 本地开发预览
 
 [桌面工具、项目消息桥与形象插件指南](P08.md) · [安装与验收摘要](P08-acceptance.md) · [逐轮进展](P08-progress.md)
