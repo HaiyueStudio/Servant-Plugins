@@ -23,6 +23,7 @@ internal static partial class App {
         public string text{get;set;}
         public string token{get;set;}
         public int received{get;set;}
+        public bool unknown{get;set;}
         public bool running{get;set;}
         public string state{get;set;}
         public override string ToString(){return When(updated)+"    "+thread;}
@@ -80,7 +81,10 @@ internal static partial class App {
         var list=ButtonAt(f,"查询会话",689,163,125);
         var choices=Place(f,new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,AccessibleName="匹配的工作会话"},24,217,650,32,"");
         var connect=ButtonAt(f,pairing?"确认配对":"重新连接",689,210,125);
-        var latest=Place(f,new CheckBox(),24,257,786,28,"也接收当前最后一轮的最终回复（默认仅收连接后新建的轮次）");
+        var latest=Place(f,new CheckBox(),24,257,370,28,"包括最后一轮（含已完成）");
+        var current=Place(f,new CheckBox(),400,257,410,28,"只追加正在执行的一轮");
+        latest.CheckedChanged+=(o,e)=>{if(latest.Checked)current.Checked=false;};
+        current.CheckedChanged+=(o,e)=>{if(current.Checked)latest.Checked=false;};
         var target=Place(f,new TextBox{Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,AccessibleName="已选目标"},24,293,790,65,"");
         var status=Place(f,new Label{ForeColor=Color.FromArgb(10,91,86),AccessibleName="同步状态"},24,366,790,48,
             pairing?"查询后请选择一条会话，核对目录和完整编号。":"点「重新连接」后开始同步。");
@@ -103,9 +107,10 @@ internal static partial class App {
             list.Enabled=choosing&&folder.Text.Trim().Length>0;
             choices.Enabled=choosing&&choices.Items.Count>0;
             connect.Enabled=idle&&active==null&&(!pairing||choices.SelectedItem!=null);
-            latest.Enabled=idle&&active==null&&direction!="out";
+            current.Enabled=latest.Enabled=idle&&active==null&&direction!="out";
             preview.Enabled=idle&&active!=null&&direction!="in";
             sync.Enabled=idle&&active!=null;
+            send.Text=draft!=null&&draft.unknown?"核实已收到":"确认发到客户端";
             send.Enabled=preview.Enabled&&draft!=null;
             stop.Enabled=!busy;
             if(active!=null&&idle)timer.Start();
@@ -141,24 +146,33 @@ internal static partial class App {
                     status.Text=choices.Items.Count==0?"未找到可用会话。检查目录或先在客户端新建本地工作会话。":"请选择一条会话，核对完整编号和目录。";
                 }else if(op=="connect"){
                     var choice=choices.SelectedItem as WorkData;
-                    bool include=latest.Checked;
+                    bool include=latest.Checked, ongoing=current.Checked;
                     if(!confirm(f,(pairing?"配对并连接":"重新连接")+"    "+identity.Text+"\n"+
                         (pairing?choice.Target:"仅限原来绑定的工作会话")+"\n\n"+
-                        (include?"包括最后一轮的最终回复。":"不导入已有轮次。")+
+                        (include?"包括最后一轮的最终回复。":ongoing?"仅追加客户端标为进行中的最后一轮。":"不导入已有轮次。")+
                         "\n关闭窗口会停止同步。发件仍须逐条确认。"))return;
                     status.Text="正在核对授权…";
                     if(pairing)active=await client.Call(new{op="pair",row.code,row.scope,row.name,mode=direction,seconds,
-                        cwd=choice.cwd,thread=choice.thread,latest=include,confirm=true});
-                    else active=await client.Call(new{op="open",row.id,row.scope,row.name,row.revision,latest=include,confirm=true});
+                        cwd=choice.cwd,thread=choice.thread,latest=include,current=ongoing,confirm=true});
+                    else active=await client.Call(new{op="open",row.id,row.scope,row.name,row.revision,latest=include,current=ongoing,confirm=true});
                     target.Text=active.Target;
                     status.Text="已连接，授权至 "+When(active.expires)+"。每 5 秒检查一次。";
                 }else if(op=="preview"){
                     clearDraft();
-                    draft=await client.Call(new{op});
+                    draft=await client.Call(new{op,inspect=true});
                     deadline=DateTime.UtcNow.AddMinutes(2);
                     body.Text=draft.text;
-                    status.Text="待发 #"+draft.number+"。请核对全部正文，两分钟内确认。";
+                    status.Text=draft.unknown?"#"+draft.number+" 上次发送结果未知。请先在客户端核对，不会重发。":"待发 #"+draft.number+"。请核对全部正文，两分钟内确认。";
                 }else if(op=="send"){
+                    if(draft.unknown){
+                        if(!confirm(f,"已在目标会话中核实收到 #"+draft.number+"？\n"+active.Target+
+                            "\n只在本机确认这条消息，并解除后续发件阻塞。不会再次发送。"))return;
+                        var checkedItem=draft;
+                        clearDraft();
+                        await client.Call(new{op="resolve",checkedItem.number,checkedItem.token,thread=active.thread,received=true});
+                        status.Text="已人工核实 #"+checkedItem.number+"，没有重发。";
+                        return;
+                    }
                     if(!confirm(f,"发送 #"+draft.number+" 到此工作会话？\n"+row.Identity+"\n"+active.Target+
                         "\n\n将提交已预览的全部正文。客户端可能调用工具并消耗账号额度。"))return;
                     var ticket=draft;

@@ -16,7 +16,7 @@
 | 类型 | runtime | contract | 入口 |
 | --- | --- | --- | --- |
 | avatar | hya | avatar/v1 | avatar.json |
-| capability | native | desktop.extension/v1 | dist/servant-play.exe |
+| capability | native | desktop.extension/v1 | dist/<name>.exe |
 | game | arcade | game.session/v1 | 游戏虚拟路径的 index.html |
 | game | kit | game.kit/v1 | kit.json |
 | game | provider | game.session/v1 | provider/plugin.json |
@@ -52,3 +52,7 @@
 | `npm run check:games` | 安装并核验 28 包，15 款通过宿主连续 12 次手柄状态检查，阡陌交通真实落子和回合交还，11 套模板可见，提供方通过原生检查，最后清空测试安装 |
 
 联调需要交互式 Windows 桌面。脚本使用临时档案，日志标出路径。测试覆盖开局与代表性回合，未自动打完整场或验证每款游戏的胜率。
+
+### Windows 工作来源离线预检
+
+运行 `node packages/plugin-sdk/feed.mjs <发行目录> [单页结果.json ...]`。只读检查两个文件、Windows x64 入口、零权限单服务清单、卡片、证据和压缩 JSON 帧大小。不会运行插件或验证实际握手。证据使用稳定的不透明标识，例如 `msg-opaque`。修正已发布数据时要提升 revision。同一页最多 256 项，同一帧含换行最多 256 KiB。分页快照扩展的元数据由宿主验证，传给预检的是去掉分页元数据的单页结果。SDK 对数字采用 JavaScript 安全整数范围。此清单独立于工作区 descriptor 和桌面扩展注册记录。

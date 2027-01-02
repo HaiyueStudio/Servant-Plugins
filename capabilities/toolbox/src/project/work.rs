@@ -15,6 +15,10 @@ pub(super) fn setup(db: &Connection) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS work_links(
         owner INTEGER PRIMARY KEY REFERENCES grants ON DELETE CASCADE,
         destination BLOB NOT NULL, session TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS work_claims(
+            message INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+            owner INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
+            client TEXT NOT NULL UNIQUE);
         CREATE TABLE IF NOT EXISTS work_submissions(
             message INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE,
             owner INTEGER NOT NULL REFERENCES grants(id) ON DELETE CASCADE,
@@ -202,7 +206,9 @@ impl Link {
             )?)?
         };
         target.verify(api)?;
-        let baseline = turns::latest(api, &target, v["latest"] == true)?;
+        let active_only = v["current"] == true;
+        ensure!(!active_only || v["latest"] != true, "请选择一种收件范围");
+        let baseline = turns::latest(api, &target, v["latest"] == true, active_only)?;
         let tx = mail::transaction(db)?;
         if pair {
             let mut request = v.clone();
@@ -256,7 +262,7 @@ impl Link {
             cursor: baseline,
             review: None,
         };
-        if v["latest"] == true {
+        if v["latest"] == true || active_only {
             link.check(&tx)?.check(true)?;
         } else {
             link.check(&tx)?;
@@ -299,7 +305,8 @@ impl Session {
         if let Some(link) = &mut self.active {
             return match op {
                 "poll" => link.poll(db, api),
-                "preview" => link.preview(db),
+                "preview" => link.preview(db, v["inspect"] == true),
+                "resolve" => link.resolve(db, api, v),
                 "send" => link.submit(db, api, v),
                 _ => bail!("已绑定工作会话，请关闭窗口后重选"),
             };

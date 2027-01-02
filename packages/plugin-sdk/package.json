@@ -6,6 +6,7 @@
   "exports": {
     ".": "./index.mjs",
     "./session": "./session.mjs",
+    "./feed": "./feed.mjs",
     "./tools": "./tools.mjs"
   },
   "scripts": {

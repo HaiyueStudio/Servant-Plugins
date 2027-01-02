@@ -206,3 +206,62 @@ fn expired_preview_changed_owner_and_missing_cursor_fail_closed() -> Result<()> 
     assert!(api.submissions.is_empty());
     Ok(())
 }
+
+#[test]
+fn lost_ack_final_matches_original_claim() -> Result<()> {
+    for manual in [true, false] {
+        let (db, mut s, mut api, g) = setup_fixture("both")?;
+        let mid = g.send(&db, false, "first")?;
+        let next = g.send(&db, false, "next")?;
+        let msg = ticket(&mut s, &db, &mut api)?;
+        api.no_ack = true;
+        assert!(s.handle(&db, &mut api, &msg).is_err());
+        assert!(ticket(&mut s, &db, &mut api).is_err());
+        let inspect = json!({"op":"preview","inspect":true});
+        let mut v = s.handle(&db, &mut api, &inspect)?;
+        assert_eq!(v["unknown"], true);
+        if manual {
+            v["op"] = json!("resolve");
+            v["thread"] = json!(THREAD);
+            v["received"] = json!(true);
+            s.handle(&db, &mut api, &v)?;
+            assert!(s.handle(&db, &mut api, &v).is_err());
+        }
+        let mut t = turn(SECOND, "completed", "reply");
+        t["items"][0] =
+            json!({"type":"userMessage","clientId":api.submissions[0]["clientUserMessageId"]});
+        api.turns.insert(0, t);
+        assert_eq!(
+            s.handle(&db, &mut api, &json!({"op":"poll"}))?["received"],
+            1
+        );
+        assert_eq!(g.state(&db, false, mid)?, "confirmed");
+        assert_eq!(ticket(&mut s, &db, &mut api)?["number"], next);
+        let (number, _) = g.next(&db, true)?.unwrap();
+        assert_eq!(g.parent(&db, number)?, Some(mid));
+        assert_eq!(api.submissions.len(), 1);
+    }
+    Ok(())
+}
+#[test]
+fn opt_in_current_does_not_import_completed_history() -> Result<()> {
+    for active in [false, true] {
+        let (db, mut s, mut api, g) = setup_fixture("in")?;
+        api.turns.insert(
+            0,
+            turn(
+                SECOND,
+                if active { "inProgress" } else { "completed" },
+                "prior",
+            ),
+        );
+        s.active = None;
+        s.handle(&db,&mut api,&json!({"op":"open","id":g.id,"scope":SCOPE,"name":"work","confirm":true,"revision":0,"current":true}))?;
+        api.turns[0] = turn(SECOND, "completed", "final");
+        assert_eq!(
+            s.handle(&db, &mut api, &json!({"op":"poll"}))?["received"],
+            u32::from(active)
+        );
+    }
+    Ok(())
+}

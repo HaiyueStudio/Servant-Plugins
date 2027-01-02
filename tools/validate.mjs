@@ -91,6 +91,7 @@ export function validate(dir) {
     avatar(dir, pkg);
   } else {
     assert.equal(kind, 'capability');
+    if (['tools','play'].includes(id)) assert.equal(d.entry,'dist/servant-'+id+'.exe');
     assert.match(id, /^[a-z0-9-]{1,32}$/);
     assert.equal(pkg.name, '@servant/' + basename(dir));
     const cargo = readFileSync(join(dir, 'Cargo.toml'), 'utf8').split(/^\[(?!package\])/m)[0];

@@ -31,6 +31,8 @@ jobs:
           Pop-Location
           if ($LASTEXITCODE) {exit $LASTEXITCODE}
           node tools/forge.mjs --verify
+      - name: Test offline toolbox, mailbox and Work session bridge
+        run: cargo test --manifest-path capabilities/toolbox/Cargo.toml --release --locked
       - name: Test and package each standalone native driver
         run: |
           foreach ($path in Get-ChildItem games/*/package.json) {

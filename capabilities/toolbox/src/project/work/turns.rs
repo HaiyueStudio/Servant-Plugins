@@ -18,9 +18,18 @@ pub(super) fn latest(
     api: &mut impl Backend,
     t: &Target,
     include_latest: bool,
+    current: bool,
 ) -> Result<Option<String>> {
-    let skip = usize::from(include_latest);
-    Ok(page(api, t, skip + 1, "notLoaded")?
+    let rows = page(
+        api,
+        t,
+        if include_latest || current { 2 } else { 1 },
+        "notLoaded",
+    )?;
+    let skip = usize::from(
+        include_latest || (current && rows.first().is_some_and(|r| r["status"] == "inProgress")),
+    );
+    Ok(rows
         .get(skip)
         .and_then(|r| r["id"].as_str())
         .map(str::to_owned))
@@ -110,7 +119,7 @@ impl Link {
                     .and_then(|user| user["clientId"].as_str());
                 let parent = if let Some(key) = client {
                     db.query_row(
-                        "SELECT message FROM work_submissions WHERE owner=? AND client=?",
+                        "SELECT message FROM work_submissions WHERE owner=?1 AND client=?2 UNION ALL SELECT message FROM work_claims WHERE owner=?1 AND client=?2",
                         params![self.id, key],
                         |r| r.get::<_, i64>(0),
                     )
@@ -136,6 +145,11 @@ impl Link {
         let tx = mail::transaction(db)?;
         let g = self.check(&tx)?;
         for (key, text, parent) in incoming {
+            if let Some(mid) = parent
+                && let Some(client) = self.claim(&tx, mid)?
+            {
+                self.confirm(&tx, mid, &client)?;
+            }
             let (_, replayed) = g.enqueue(&tx, true, &text, Some(&key[..32]), parent)?;
             if !replayed {
                 added += 1;
@@ -146,7 +160,57 @@ impl Link {
         Ok(json!({"received":added,"running":running,"state":state}))
     }
 
-    pub(super) fn preview(&mut self, db: &Connection) -> Result<Value> {
+    fn claim(&self, db: &Connection, mid: i64) -> Result<Option<String>> {
+        Ok(db
+            .query_row(
+                "SELECT client FROM work_claims WHERE owner=? AND message=?",
+                params![self.id, mid],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+    fn confirm(&self, tx: &Connection, mid: i64, client: &str) -> Result<()> {
+        ensure!(
+            !tx.is_autocommit() && self.claim(tx, mid)?.as_deref() == Some(client),
+            "取件记录已变化"
+        );
+        self.check(tx)?.ack(tx, false, mid)?;
+        tx.execute(
+            "INSERT INTO work_submissions(message,owner,client) VALUES(?,?,?)",
+            params![mid, self.id, client],
+        )?;
+        Ok(())
+    }
+    pub(super) fn resolve(
+        &mut self,
+        db: &Connection,
+        api: &mut impl Backend,
+        v: &Value,
+    ) -> Result<Value> {
+        let (mid, digest, token, created) = self.review.take().context("请先核对结果未知的发件")?;
+        ensure!(
+            v["number"] == mid
+                && v["token"] == token
+                && v["thread"] == self.target.thread
+                && v["received"] == true,
+            "需要确认客户端已收到此消息"
+        );
+        self.check(db)?.check(false)?;
+        self.target.verify(api)?;
+        let tx = mail::transaction(db)?;
+        let g = self.check(&tx)?;
+        ensure!(
+            created.elapsed() < Duration::from_secs(120)
+                && g.state(&tx, false, mid)? == "taken"
+                && hash(&g.read(&tx, false, mid, false)?) == digest,
+            "预览失效"
+        );
+        let client = self.claim(&tx, mid)?.context("未找到取件记录")?;
+        self.confirm(&tx, mid, &client)?;
+        tx.commit()?;
+        Ok(json!({"number":mid,"state":"resolved"}))
+    }
+    pub(super) fn preview(&mut self, db: &Connection, inspect: bool) -> Result<Value> {
         self.review = None;
         let tx = mail::transaction(db)?;
         let g = self.check(&tx)?;
@@ -157,9 +221,11 @@ impl Link {
             |r| r.get(0),
         )?;
         let mid = mid.context("没有待发送消息，请先在桌宠中拟发并确认入队")?;
+        let state = g.state(&tx, false, mid)?;
+        let unknown = inspect && state == "taken" && self.claim(&tx, mid)?.is_some();
         ensure!(
-            g.state(&tx, false, mid)? == "waiting",
-            "上次发送结果不明，请先在客户端核对。不会自动重发，需撤销后重新配对"
+            state == "waiting" || unknown,
+            "上次发送结果不明，请先在客户端核对。不会自动重发"
         );
         let body = g.read(&tx, false, mid, false)?;
         ensure!(
@@ -171,7 +237,7 @@ impl Link {
         tx.commit()?;
         let token = vault::random::<16>()?;
         self.review = Some((mid, hash(&body), token.clone(), Instant::now()));
-        Ok(json!({"number":mid,"text":body,"token":token}))
+        Ok(json!({"number":mid,"text":body,"token":token,"unknown":unknown}))
     }
 
     pub(super) fn submit(
@@ -219,6 +285,10 @@ impl Link {
         ensure!(g.state(&tx, false, mid)? == "waiting", "消息状态已变更");
         let (number, body) = g.next(&tx, false)?.context("消息已被撤回")?;
         ensure!(number == mid && hash(&body) == digest, "发件已改变");
+        tx.execute(
+            "INSERT INTO work_claims(message,owner,client) VALUES(?,?,?)",
+            params![mid, self.id, client],
+        )?;
         tx.commit()?;
         let accepted = api
             .call(
@@ -235,11 +305,7 @@ impl Link {
             "客户端回执异常，请核对工作会话，勿重发"
         );
         let tx = mail::transaction(db)?;
-        self.check(&tx)?.ack(&tx, false, mid)?;
-        tx.execute(
-            "INSERT INTO work_submissions(message,owner,client) VALUES(?,?,?)",
-            params![mid, self.id, client],
-        )?;
+        self.confirm(&tx, mid, &client)?;
         tx.commit()?;
         Ok(json!({"number":mid,"state":"queued"}))
     }
